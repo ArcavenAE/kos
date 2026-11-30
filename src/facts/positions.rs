@@ -10,10 +10,12 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::cli::refuse;
-use super::{Applied, Fact, FactStore, Version, apply_facts, check_version, set_latest};
+use super::{
+    Applied, Fact, FactStore, Version, apply_facts, check_version, facts_in, latest_in, set_latest,
+};
 use crate::error::Result;
 
 const SCHEMA: &str = "
@@ -126,6 +128,42 @@ fn replace(tx: &Transaction<'_>, positions: &RepoPositions<'_>) -> Result<Writte
     Ok(done)
 }
 
+/// The writes of one load, inside `tx`, after the version is checked.
+fn write_load(
+    tx: &Transaction<'_>,
+    version: Version,
+    retract: &[Fact],
+    assert: &[Fact],
+    positions: &RepoPositions<'_>,
+) -> Result<(Applied, Written)> {
+    let load = format!("load/{}@{}", positions.repo, version.get());
+    let commits: Vec<&str> = assert
+        .iter()
+        .filter(|f| f.e == load && f.a == "prov/commit")
+        .map(|f| f.v.as_str())
+        .collect();
+    if commits != [positions.commit] {
+        return Err(refuse(
+            format!(
+                "the positions of {load} are of commit {:?}, and its facts say {commits:?}",
+                positions.commit
+            ),
+            "assert one prov/commit for the load, the commit of its positions",
+        ));
+    }
+    let facts = apply_facts(tx, version, retract, assert)?;
+    tx.execute_batch(SCHEMA)?;
+    let written = replace(tx, positions)?;
+    tx.execute(
+        "INSERT INTO position_loads (repo, version, commit_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT (repo) DO UPDATE SET
+             version = excluded.version, commit_id = excluded.commit_id",
+        params![positions.repo, version.get(), positions.commit],
+    )?;
+    set_latest(tx, version)?;
+    Ok((facts, written))
+}
+
 impl FactStore {
     /// Apply one load in one transaction: retract and assert its facts, and
     /// make its repo's positions the ones given, down to none.
@@ -141,35 +179,62 @@ impl FactStore {
         assert: &[Fact],
         positions: &RepoPositions<'_>,
     ) -> Result<(Applied, Written)> {
-        let load = format!("load/{}@{}", positions.repo, version.get());
-        let commits: Vec<&str> = assert
-            .iter()
-            .filter(|f| f.e == load && f.a == "prov/commit")
-            .map(|f| f.v.as_str())
-            .collect();
-        if commits != [positions.commit] {
-            return Err(refuse(
-                format!(
-                    "the positions of {load} are of commit {:?}, and its facts say {commits:?}",
-                    positions.commit
-                ),
-                "assert one prov/commit for the load, the commit of its positions",
-            ));
-        }
         let tx = self.conn.transaction()?;
         check_version(&tx, version)?;
-        let facts = apply_facts(&tx, version, retract, assert)?;
-        tx.execute_batch(SCHEMA)?;
-        let written = replace(&tx, positions)?;
-        tx.execute(
-            "INSERT INTO position_loads (repo, version, commit_id) VALUES (?1, ?2, ?3)
-             ON CONFLICT (repo) DO UPDATE SET
-                 version = excluded.version, commit_id = excluded.commit_id",
-            params![positions.repo, version.get(), positions.commit],
-        )?;
-        set_latest(&tx, version)?;
+        let out = write_load(&tx, version, retract, assert, positions)?;
         tx.commit()?;
-        Ok((facts, written))
+        Ok(out)
+    }
+
+    /// As [`FactStore::apply_load`], with the version chosen inside the write
+    /// transaction. `at` is the version asked for, or `None` for the latest
+    /// version plus one (1 for an empty store). `decide` is given the version
+    /// and the facts live at the latest version, read in the same transaction,
+    /// and returns the facts to retract and to assert. The write lock is taken
+    /// before anything is read, so two loads cannot choose one version, or both
+    /// read the same earlier facts.
+    ///
+    /// # Errors
+    /// Fails when `at` is behind the latest version written or already holds a
+    /// load for this repo, when `decide` does not assert `positions.commit` as
+    /// the load's one `prov/commit`, or on a SQLite error. A failure keeps
+    /// neither facts nor positions.
+    pub fn apply_load_choosing(
+        &mut self,
+        at: Option<Version>,
+        positions: &RepoPositions<'_>,
+        decide: impl FnOnce(Version, Vec<Fact>) -> (Vec<Fact>, Vec<Fact>),
+    ) -> Result<(Version, Applied, Written)> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let latest = latest_in(&tx)?;
+        let version = at.unwrap_or_else(|| Version::new(latest.map_or(1, |v| v.get() + 1)));
+        check_version(&tx, version)?;
+        let load = format!("load/{}@{}", positions.repo, version.get());
+        let held: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM facts WHERE e = ?1 AND a = 'prov/commit')",
+            [&load],
+            |row| row.get(0),
+        )?;
+        if held && at.is_some() {
+            return Err(refuse(
+                format!(
+                    "version {} already holds a load for {}",
+                    version.get(),
+                    positions.repo
+                ),
+                "omit --at to load at the next version, or pass a version after the latest",
+            ));
+        }
+        let earlier = match latest {
+            Some(latest) => facts_in(&tx, latest)?,
+            None => Vec::new(),
+        };
+        let (retract, assert) = decide(version, earlier);
+        let (facts, written) = write_load(&tx, version, &retract, &assert, positions)?;
+        tx.commit()?;
+        Ok((version, facts, written))
     }
 
     pub(super) fn has_position_tables(&self) -> Result<bool> {

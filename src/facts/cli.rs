@@ -100,7 +100,7 @@ fn load_inner(db: &Path, at: i64, file: &Path) -> Result<()> {
 /// are inputs of the degraded-index check.
 pub struct IngestScip<'a> {
     pub db: &'a Path,
-    pub at: i64,
+    pub at: Option<i64>,
     pub repo: &'a str,
     pub commit: &'a str,
     pub index: &'a Path,
@@ -126,7 +126,7 @@ pub fn ingest_scip(args: &IngestScip<'_>) -> Result<()> {
     }))?;
     println!(
         "loaded {} facts and ended {} for {}@{} at version {}",
-        report.added, report.ended, args.repo, args.commit, args.at
+        report.added, report.ended, args.repo, args.commit, report.version
     );
     println!(
         "filtered: out_of_root_documents={} out_of_root_facts={} local_symbols={} local_facts={}",

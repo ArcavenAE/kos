@@ -111,6 +111,8 @@ const DEFINITION_ROLE: i32 = 1;
 /// What one ingest wrote and what its filters dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Report {
+    /// The version the load was written at.
+    pub version: i64,
     /// Facts newly asserted, the load entity's values included (a fact already
     /// live is not counted).
     pub added: usize,
@@ -333,7 +335,9 @@ pub fn facts_from_index(repo: &str, index: &Index) -> (BTreeSet<Fact>, Report) {
 /// index describes, and the index file.
 pub struct Request<'a> {
     pub db: &'a Path,
-    pub at: i64,
+    /// The version to load at, or `None` for the latest version plus one,
+    /// chosen inside the write transaction.
+    pub at: Option<i64>,
     pub repo: &'a str,
     pub commit: &'a str,
     pub index: &'a Path,
@@ -345,8 +349,8 @@ pub struct Request<'a> {
 }
 
 /// The provenance of one load, as the six values of `load/<repo>@<at>`.
-fn load_facts(request: &Request<'_>, index: &Index, sha256: &str) -> Vec<Fact> {
-    let entity = format!("load/{}@{}", request.repo, request.at);
+fn load_facts(request: &Request<'_>, version: Version, index: &Index, sha256: &str) -> Vec<Fact> {
+    let entity = format!("load/{}@{}", request.repo, version.get());
     let tool = &index.metadata.tool_info;
     [
         ("prov/repo", request.repo),
@@ -801,41 +805,84 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
             request.repo
         )));
     }
+    check_checkout(request.checkout, request.commit)?;
     let (index, sha256) = read_index_bytes(request.index)?;
     check_healthy(request, &index)?;
-    let (mut facts, mut report) = facts_from_index(request.repo, &index);
+    let (facts, mut report) = facts_from_index(request.repo, &index);
+    let mut facts = facts;
     facts.extend(names_dep_facts(request.repo, request.checkout)?);
-    let version = Version::new(request.at);
     super::store_path::ensure_default_parent(request.db)?;
     let mut store = FactStore::open(request.db)?;
 
-    let earlier = match store.latest_version()? {
-        Some(latest) => store.facts_as_of(latest)?,
-        None => Vec::new(),
-    };
-    let packages = defined_packages(request.repo, earlier.iter().chain(facts.iter()));
-    let stale: Vec<Fact> = earlier
-        .into_iter()
-        .filter(|f| belongs_to(f, request.repo, &packages) && !facts.contains(f))
-        .collect();
-
-    // One transaction: a failed write keeps none of the load.
-    let mut asserted: Vec<Fact> = facts.into_iter().collect();
-    asserted.extend(load_facts(request, &index, &sha256));
     let positions = occurrences::positions_of(&index, &own_packages(&index));
-    let (done, written) = store.apply_load(
-        version,
-        &stale,
-        &asserted,
+    // One transaction chooses the version, reads the earlier facts and writes:
+    // a failed write keeps none of the load.
+    let (version, done, written) = store.apply_load_choosing(
+        request.at.map(Version::new),
         &RepoPositions {
             repo: request.repo,
             commit: request.commit,
             occurrences: &positions,
         },
+        |version, earlier| {
+            let packages = defined_packages(request.repo, earlier.iter().chain(facts.iter()));
+            let stale: Vec<Fact> = earlier
+                .into_iter()
+                .filter(|f| belongs_to(f, request.repo, &packages) && !facts.contains(f))
+                .collect();
+            let mut asserted: Vec<Fact> = facts.iter().cloned().collect();
+            asserted.extend(load_facts(request, version, &index, &sha256));
+            (stale, asserted)
+        },
     )?;
+    report.version = version.get();
     report.ended = done.retracted;
     report.added = done.asserted;
     report.positions_written = written.written;
     report.positions_removed = written.removed;
     Ok(report)
+}
+
+/// Refuse a checkout the index cannot be about: one whose `HEAD` is not
+/// `commit`, or whose tracked files differ from `HEAD`. The load records
+/// `commit` as the commit its facts describe, so the tree it read must be that
+/// commit's. Untracked files do not count; the ingest reads only tracked ones.
+fn check_checkout(checkout: &Path, commit: &str) -> Result<()> {
+    let git = |args: &[&str]| -> Result<String> {
+        let out = crate::gitenv::git_in(checkout)
+            .args(args)
+            .output()
+            .map_err(|e| refuse(format!("cannot run git in {}: {e}", checkout.display())))?;
+        if !out.status.success() {
+            return Err(refuse(format!(
+                "{} is not a git checkout with a commit: {}",
+                checkout.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let head = git(&["rev-parse", "HEAD"])?;
+    if head != commit {
+        return Err(refuse(format!(
+            "--commit {commit} is not the HEAD of {}, which is {head}; check out that commit, or pass --commit {head}",
+            checkout.display()
+        )));
+    }
+    let changed = git(&["diff", "--name-only", "HEAD", "--"])?;
+    if !changed.is_empty() {
+        let files: Vec<&str> = changed.lines().collect();
+        let shown = files.iter().take(5).copied().collect::<Vec<_>>().join(", ");
+        let more = files.len().saturating_sub(5);
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        return Err(refuse(format!(
+            "tracked files of {} differ from HEAD {head}: {shown}{more}; commit or restore them, so the load describes the commit it records",
+            checkout.display()
+        )));
+    }
+    Ok(())
 }

@@ -89,22 +89,43 @@ impl World {
         self.kos_with_home(&self.home(), cwd, args)
     }
 
-    fn git(&self, cwd: &Path, args: &[&str]) {
-        let status = Command::new("git")
+    fn git(&self, cwd: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
             .current_dir(cwd)
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
             .args(args)
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success(), "git {args:?} failed");
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Commit what the checkout has staged and return the new `HEAD`: the
+    /// ingest refuses a `--commit` that is not the checkout's `HEAD`.
+    fn commit(&self, checkout: &Path) -> String {
+        self.git(
+            checkout,
+            &["commit", "-q", "--allow-empty", "-m", "fixture"],
+        );
+        self.git(checkout, &["rev-parse", "HEAD"])
+            .trim()
+            .to_string()
     }
 
     /// A git checkout named `name` with a Go module's two files tracked, and
     /// `origin` set to `remote` when one is given.
+    /// A checkout that will be committed in (every one that reaches `ingest_args`)
+    /// takes a remote on a host that cannot be GitHub, so its unsigned fixture
+    /// commits stay inside the throwaway-scratch exception: a repository with a
+    /// GitHub remote counts as one that could be pushed, and its commits are signed.
     fn checkout(&self, name: &str, remote: Option<&str>) -> PathBuf {
         let root = self.dir.path().join(name);
         for (path, text) in [("main.go", "package main\n"), ("pkg/a.go", "package pkg\n")] {
@@ -132,6 +153,7 @@ impl World {
         scip::write_message_to_file(&idx_path, go_index()).unwrap();
         let log_path = self.dir.path().join(format!("{repo}.log"));
         fs::write(&log_path, "scip-go 0.2.7\nexit: 0\n").unwrap();
+        let head = self.commit(checkout);
         [
             "facts",
             "ingest-scip",
@@ -140,7 +162,7 @@ impl World {
             "--repo",
             repo,
             "--commit",
-            "c1",
+            &head,
             "--index",
             &s(&idx_path),
             "--log",
@@ -223,7 +245,10 @@ fn without_db_reads_and_ingests_use_the_default_store_for_the_remote() {
     // with no --db used to exit 2 ("there is no default location"); now it reads the store that
     // belongs to the checkout's remote.
     let w = World::new();
-    let repo = w.checkout("demo", Some("https://github.com/ArcavenAE/demo.git"));
+    let repo = w.checkout(
+        "demo",
+        Some("https://git.example.invalid/ArcavenAE/demo.git"),
+    );
     let args = w.ingest_args("demo", &repo);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
 
@@ -252,7 +277,10 @@ fn without_db_reads_and_ingests_use_the_default_store_for_the_remote() {
 #[test]
 fn the_default_store_is_never_inside_the_working_tree() {
     let w = World::new();
-    let repo = w.checkout("demo", Some("https://github.com/ArcavenAE/demo.git"));
+    let repo = w.checkout(
+        "demo",
+        Some("https://git.example.invalid/ArcavenAE/demo.git"),
+    );
     let (path, _) = w.where_in(&repo);
     let repo_real = repo.canonicalize().unwrap();
     assert!(
@@ -578,7 +606,10 @@ fn a_refused_write_leaves_no_store_directory() {
 fn the_default_store_directories_are_private() {
     use std::os::unix::fs::PermissionsExt;
     let w = World::new();
-    let repo = w.checkout("demo", Some("https://github.com/ArcavenAE/demo.git"));
+    let repo = w.checkout(
+        "demo",
+        Some("https://git.example.invalid/ArcavenAE/demo.git"),
+    );
     let args = w.ingest_args("demo", &repo);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let ingest = w.kos(&repo, &refs);
@@ -602,8 +633,8 @@ fn the_default_store_directories_are_private() {
 #[test]
 fn refs_with_checkout_reads_the_store_of_that_checkout() {
     let w = World::new();
-    let a = w.checkout("a", Some("https://github.com/ArcavenAE/a.git"));
-    let b = w.checkout("b", Some("https://github.com/ArcavenAE/b.git"));
+    let a = w.checkout("a", Some("https://git.example.invalid/ArcavenAE/a.git"));
+    let b = w.checkout("b", Some("https://git.example.invalid/ArcavenAE/b.git"));
     let args = w.ingest_args("a", &a);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let ingest = w.kos(&a, &refs);
@@ -631,8 +662,8 @@ fn refs_with_checkout_reads_the_store_of_that_checkout() {
 #[test]
 fn walk_verbs_with_checkout_read_the_store_of_that_checkout() {
     let w = World::new();
-    let a = w.checkout("a", Some("https://github.com/ArcavenAE/a.git"));
-    let b = w.checkout("b", Some("https://github.com/ArcavenAE/b.git"));
+    let a = w.checkout("a", Some("https://git.example.invalid/ArcavenAE/a.git"));
+    let b = w.checkout("b", Some("https://git.example.invalid/ArcavenAE/b.git"));
     let args = w.ingest_args("a", &a);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let ingest = w.kos(&a, &refs);

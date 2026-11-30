@@ -119,6 +119,12 @@ kos facts ingest-scip --db facts.db --at 1 --repo kos --commit "$(git -C "$CHECK
 
 For Go, add `--golist "$SCRATCH/golist.json"`.
 
+The ingest refuses a `--commit` that is not the checkout's `HEAD`, and a checkout
+whose tracked files differ from `HEAD` (untracked files do not count). `--at` may
+be left out: the load then takes the latest version plus one, chosen inside the
+write transaction. An explicit `--at` that already holds a load for the repo is
+refused.
+
 ## Read
 
 Three verbs read the loaded graph. Each takes the store with `--db`, a query as

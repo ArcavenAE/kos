@@ -300,16 +300,19 @@ enum FactsAction {
         file: PathBuf,
     },
 
-    /// Load the facts of a SCIP index (one repo at one commit) at version --at
+    /// Load the facts of a SCIP index (one repo at one commit); --commit must be
+    /// the checkout's HEAD and its tracked files must match it
     IngestScip {
         /// The fact store file; without it, the default store for this checkout's
         /// origin remote (see `kos facts where`)
         #[arg(long)]
         db: Option<PathBuf>,
 
-        /// The version to assert the facts at
+        /// The version to assert the facts at; without it, the latest version
+        /// plus one, chosen inside the write transaction. A version that already
+        /// holds a load for this repo is refused.
         #[arg(long)]
-        at: i64,
+        at: Option<i64>,
 
         /// The repo's name; every document entity is prefixed with it
         #[arg(long)]
