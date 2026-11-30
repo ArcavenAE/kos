@@ -2,7 +2,7 @@
 
 - **Status:** idea (pre-hypothesis, no commitment). Operator, 2026-11-30.
 - **Subject:** kos (what a node holds and how the graph is searched). The agents that would reason from the cases are OBJECTS, as are the roles and the director screens that feed them. Filed in the kos graph per the subject test.
-- **Related:** director idea `the-operator-steers-by-experiment`; wardrobe idea `judgment-seat`; marvel idea `a-smaller-shape`.
+- **Related:** director idea `the-operator-steers-by-experiment`; wardrobe idea `judgment-seat`; marvel idea `a-smaller-shape`; kos idea `the-cycle-is-an-account-not-a-generator`.
 
 The operator, verbatim: "this collaboration between AI and human is deeply flawed. But i believe two things: that there is merit to what we've done, even if critical parts are deeply flawed, and that something else, possibly several innovations are required".
 
