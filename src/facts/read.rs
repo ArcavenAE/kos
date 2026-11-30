@@ -1,9 +1,10 @@
 //! The read verbs `kos facts refs | impls | dependents` (aae-orc I-853).
 //!
-//! Each verb resolves a query to one symbol (or package) in the store, then
-//! takes one backward step of `FactStore::traverse` over one attribute. The
+//! Each verb resolves a query to one symbol (or package) in the store. The
 //! query is the whole name or its tail, which must start after a space or a
-//! `/`, so a descriptor such as `FactStore#traverse().` is enough.
+//! `/`, so a descriptor such as `FactStore#traverse().` is enough. `impls` and
+//! `dependents` then take one backward step of `FactStore::traverse` over one
+//! attribute; `refs` reads occurrences (the `refs` module).
 
 use std::io::{self, BufWriter, Write};
 
@@ -19,13 +20,14 @@ const CANDIDATES_SHOWN: usize = 10;
 /// What one verb reads.
 pub(super) struct Verb {
     /// What the query names: "symbol" or "package".
-    noun: &'static str,
+    pub(super) noun: &'static str,
     /// Where the query is resolved: the attributes whose values it may name.
     resolve_in: &'static [&'static str],
-    /// The attribute followed backward from the resolved name.
+    /// The attribute followed backward from the resolved name; `refs` does
+    /// not follow one.
     edge: &'static str,
     /// The JSON key of each result.
-    item: &'static str,
+    pub(super) item: &'static str,
     /// What a refusal tells the user to write.
     example: &'static str,
 }
@@ -55,7 +57,11 @@ pub(super) const DEPENDENTS: Verb = Verb {
 };
 
 /// The version to read: `--at` capped at the latest, or the latest.
-fn read_version(store: &FactStore, db: &std::path::Path, at: Option<i64>) -> Result<Version> {
+pub(super) fn read_version(
+    store: &FactStore,
+    db: &std::path::Path,
+    at: Option<i64>,
+) -> Result<Version> {
     let (Some(first), Some(latest)) = (store.first_version()?, store.latest_version()?) else {
         return Err(refuse(
             format!("{} holds no facts", db.display()),
@@ -77,7 +83,12 @@ fn read_version(store: &FactStore, db: &std::path::Path, at: Option<i64>) -> Res
     }
 }
 
-fn resolve(verb: &Verb, store: &FactStore, version: Version, query: &str) -> Result<String> {
+pub(super) fn resolve(
+    verb: &Verb,
+    store: &FactStore,
+    version: Version,
+    query: &str,
+) -> Result<String> {
     let mut found = store.symbols_matching(version, verb.resolve_in, query)?;
     let noun = verb.noun;
     match found.len() {

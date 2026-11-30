@@ -126,7 +126,7 @@ the last argument, and an optional `--at <version>` (the latest version when
 left out; a version above the latest reads the latest).
 
 ```sh
-kos facts refs --db facts.db 'FactStore#traverse().'    # documents that reference it
+kos facts refs --db facts.db --checkout "$CHECKOUT" 'FactStore#traverse().'  # where it is defined and referenced
 kos facts impls --db facts.db 'Reader#'                 # symbols that implement it
 kos facts dependents --db facts.db 'serde 1.0'          # repos that depend on it
 ```
@@ -135,10 +135,52 @@ A query is a whole symbol or package, or its end where the character before it
 is a space or a `/`, so a descriptor is enough. A query that is a whole stored
 name resolves to that name, even where longer names end with it. Any other query
 that matches nothing, or more than one name, is refused with exit 1, and the
-refusal lists up to ten candidates. Results go to stdout, sorted, one per line,
-with a backslash, a tab and a newline escaped; the header
-(`<symbol or package> <name> at version <n>: <k> results`)
-goes to stderr. `--json` writes one object per result and a final trailer with
-the query, the resolved name, the version, the count and whether the list was
-cut short. `--limit <n>` caps the results (200 by default); `--limit 0` means no
-cap.
+refusal lists up to ten candidates. Results go to stdout, sorted, with a
+backslash, a tab and a newline escaped. `--limit <n>` caps the results (200 by
+default); `--limit 0` means no cap.
+
+For `impls` and `dependents` each result is one line, and the header
+(`<symbol or package> <name> at version <n>: <k> results`) goes to stderr.
+`--json` writes one object per result and a final trailer with the query, the
+resolved name, the version, the count and whether the list was cut short.
+
+### `refs`
+
+`refs` prints a count line first, then one row per occurrence, definitions
+first, then notes:
+
+```
+symbol <name> at version <n>, commit <sha>: <o> occurrences on <l> lines in <f> files, <d> defs
+<repo>:<path>:<line>\t<def|ref>\t<enclosing symbol or ->\t<source line>
+note: <what the answer does not hold>
+```
+
+- The enclosing symbol is the innermost definition whose range, as the indexer
+  wrote it, holds the occurrence. An indexer that writes no such range for a
+  definition gives `-`.
+- `--checkout <path>` names a clone of the indexed repo. The source line is read
+  from the git object at the indexed commit, never from the working tree, and is
+  not stored. Without the flag there is no source column; a commit the clone does
+  not have leaves its rows without one. A note says which. One clone serves one
+  repo, so in a store of several repos the other repos' rows have no source line.
+- A symbol defined outside the repos in the store has no `def` row.
+- Lines and columns are counted from 1. A column is in the units the index
+  counts in.
+- Positions are kept for each repo's latest load only. They are not facts:
+  `as-of`, `diff`, `export` and `import` do not carry them, and `export` and
+  `diff` say so. Building a store by exporting and importing another leaves it
+  without positions.
+- Where a repo's positions do not answer the version read (an `--at` before its
+  latest load, or a load by an earlier kos since), and for documents that never
+  had positions, the `code/` facts answer instead: each document is a row
+  `<repo>:<path>`, `def` or `ref`, `without positions`. The count line then ends
+  `<n> documents without positions`, and a note says why.
+- `--json` writes one object per row (`document`, `line`, `col`, `role`,
+  `enclosing`, `source`, the source line exact; the first two and the last two
+  are null in a row without positions) and a trailer with the query, the symbol,
+  the version, `count` (the rows), `lines` and `defs` (of rows with positions),
+  `without_positions`, `commit` (`<repo>@<sha>` for each when the rows come from
+  several repos), `truncated` and `notes`.
+
+`ingest-scip` prints `positions: written=<n> removed=<n>`: the position rows the
+load inserted or updated, and those it removed.

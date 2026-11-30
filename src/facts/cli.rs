@@ -134,6 +134,10 @@ pub fn ingest_scip(args: &IngestScip<'_>) -> Result<()> {
         report.local_symbols,
         report.local_facts
     );
+    println!(
+        "positions: written={} removed={}",
+        report.positions_written, report.positions_removed
+    );
     Ok(())
 }
 
@@ -211,6 +215,9 @@ fn export_inner(db: &Path, out: Option<&Path>) -> Result<()> {
             store.export_jsonl(&mut w)?;
             w.flush()?;
         }
+    }
+    if store.has_positions()? {
+        eprintln!("note: positions are not exported");
     }
     Ok(())
 }
@@ -295,6 +302,9 @@ fn diff_inner(db: &Path, from: i64, to: i64, json: bool) -> Result<()> {
         }
     }
     w.flush()?;
+    if store.has_positions()? {
+        eprintln!("note: positions are not compared by diff");
+    }
     Ok(())
 }
 
@@ -307,12 +317,14 @@ pub struct ReadArgs<'a> {
     pub limit: usize,
 }
 
-/// Print the documents that reference the symbol `args.query` names.
+/// Print one row per occurrence of the symbol `args.query` names, its
+/// definitions first. `checkout` is the clone to read source lines from.
 ///
 /// # Errors
-/// Fails on a missing store, an unresolved query, or a store error.
-pub fn refs(args: &ReadArgs<'_>) -> Result<()> {
-    with_hint(super::read::run(&super::read::REFS, args))
+/// Fails on a missing store, an unresolved query, a `checkout` that is not a git
+/// checkout, or a store error.
+pub fn refs(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
+    with_hint(super::refs::run(args, checkout))
 }
 
 /// Print the symbols that implement the symbol `args.query` names.

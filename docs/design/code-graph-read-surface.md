@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-892, I-893)
-**Status:** design only, nothing built. Requirements are tagged `[P]`
+**Status:** item 2 is built; the rest is design. Requirements are tagged `[P]`
 (provisional). Director ruled R1, R2, R3 and R5 on 2026-11-30; R4 is with the
 operator (section 9).
 **Tickets:** one flat ticket per item, with edges where order is real (section 8).
@@ -39,20 +39,58 @@ for what it covers, says what it does not cover, and needs no follow-up read.
 
 ## 2. Positions in every answer (item 2)
 
-- `[P]` The ingest keeps each occurrence's line, column, role and enclosing
-  symbol. The enclosing symbol comes from SCIP's `enclosing_range` where the
-  indexer writes it. Otherwise it is the innermost definition whose range holds
-  the occurrence, which the ingest can compute from the same index.
-- `[P]` `refs` prints one row per occurrence: `path:line`, the enclosing symbol,
-  and the source line read from the checkout at the indexed commit.
-- `[P]` The definition is always a row, marked `def`, for every symbol, whether
-  or not its file also references the symbol.
-- `[P]` Storage shape (R3, ruled): occurrences as their own entities in the
-  same bitemporal store (`occ/<repo>:<path>:<line>:<col>` with `occ/symbol`,
-  `occ/role` and `occ/in`), which keeps one store and one history. The cost is
-  fact count, which grows with occurrences rather than with (document, symbol)
-  pairs. The PR that builds this item carries the measured fact count of one
-  marvel load.
+- `[P]` Positions are rows in a side table of the store file, not facts. The
+  table holds each repo's latest load only; `code/` facts and their history are
+  unchanged. Director's fallback ruling (2026-11-30, 01M8NDS3XA) supersedes
+  R3's "in the same store" for occurrences: the shape that stored them as
+  entities in the fact store was measured and failed the load bound below.
+- `[P]` The key is R-A's, as columns: `(repo, path, symbol, n)`, where `n` is
+  the 0-based rank of that symbol's occurrences in that file in source order
+  (line, then column), never in index order. Line, column, `def` and the
+  enclosing symbol are values, so a line moved by an edit above it changes only
+  the line. `def` is a boolean on purpose: the answer needs only whether an
+  occurrence defines. Dissent, recorded: hash the symbol in the key and count
+  `n` per definition bit, and pack line, column and role into one value.
+- `[P]` The enclosing symbol is the innermost non-local definition whose own
+  enclosing range holds the occurrence. A reference's own `enclosing_range` is
+  its nearest syntax node, not its function (scip.proto v0.10.0), so it is not
+  used. Ranges are read typed form first, then the `repeated int32` form; a
+  malformed range counts as absent. A definition never encloses itself, equal
+  ranges pick the smaller symbol, and when nothing encloses, `refs` prints `-`.
+  Known weak spots: field types (they enclose to the field), impl headers,
+  macro expansions.
+- `[P]` A load replaces its repo's rows, down to none, in the same transaction
+  as its facts, and touches no other repo's rows. The load's commit is the one
+  in its provenance, and a load that gives two is refused.
+- `[P]` `refs` prints definition rows first (every definition, marked `def`;
+  none, with a note, when the symbol is not defined in the store), then one row
+  per occurrence: `path:line`, the enclosing symbol, and the source line. The
+  count comes first in text, and `--json` rows keep the `document` key and add
+  fields. The old shape is not kept.
+- `[P]` A repo's positions answer a version only when they were loaded at or
+  before it and are not older than the repo's load at that version. Otherwise,
+  and for documents that never had positions, `refs` answers from the `code/`
+  facts at that version: each document, `def` or `ref`, marked `without
+  positions`, counted on the count line, with a note saying why.
+- `[P]` What latest-only loses: there is no history of positions. `refs --at`
+  an older version of a repo names documents, not lines.
+- `[P]` `export`, `import`, `diff` and `as-of` carry facts only. `export` and
+  `diff` say so when the store has positions. A store build (item 5) must never
+  rebuild a store through `export` and `import`.
+- `[P]` The source line comes from `git show <commit>:<path>` in the checkout
+  named by `--checkout`, never the working tree and never stored. Without the
+  flag there is no source column and the answer says so.
+- `[P]` With `--checkout`, `refs` resolves its default store from that checkout
+  too, so the store and the source always name one repository. Director ruled
+  it for every verb that takes `--checkout` (2026-11-30, 01M8NF55XB).
+- `[P]` The enclosing field is claimed for a language only where a measured
+  load shows its definitions carry an enclosing range.
+- Measured before the shape is kept (R-F, ruled), on marvel against the load
+  before the change: a reload of the same index changes nothing; a next-commit
+  load churns at most 15 percent of occurrences; store bytes at most 5x, ingest
+  wall time at most 3x and peak RSS at most 3x. The figures are read before the
+  storage code merges and go in its PR. This is a one-time decision rule, not a
+  CI check.
 
 ## 3. Callers, callees and impact (item 3)
 
@@ -76,10 +114,9 @@ for what it covers, says what it does not cover, and needs no follow-up read.
 
 ## 5. Where a graph lives, and whether it is current (item 5)
 
-- `[P]` A default store per repository, outside the working tree so that it
-  cannot be committed by accident (for example under the user's cache
-  directory, keyed by the repository's remote, never in the working tree).
-  `--db` still overrides it (R2, ruled).
+- `[P]` A default store per repository, under the user's cache directory, keyed
+  by the repository's remote, never in the working tree, so that it cannot be
+  committed by accident. `--db` still overrides it (R2, ruled).
 - `[P]` One command builds or refreshes a repository's store by running the
   indexing recipe for its languages, then the ingest. For now that command is
   a script beside the ingest; a `kos facts build` verb may follow (R1, ruled).
@@ -145,8 +182,16 @@ the operator.
 - **R2, the default store path. Ruled:** under the user's cache directory,
   keyed by remote, never in the working tree.
 - **R3, the occurrence shape. Ruled:** occurrence entities in the same store,
-  after one measured load of marvel, whose fact count the item 2 PR carries.
+  after one measured load of marvel, whose figures the item 2 PR carries and
+  which is read before the storage code merges. The load failed R-F, so for
+  occurrences the fallback below supersedes this shape.
 - **R4, MCP timing. Open, with the operator:** whether ADR-009's ordering still
   holds for the code facts. Until then the CLI face is built first, and item
   6's tool-with-schema part waits.
 - **R5, shell. Ruled:** a stated gap now.
+- **R-A, the occurrence key. Ruled 2026-11-30:** as section 2 states, with the
+  dissent recorded there.
+- **R-F, the load bound. Ruled 2026-11-30:** the figures in section 2, and the
+  fallback if any fails.
+- **The fallback, taken 2026-11-30 (01M8NDS3XA):** occurrences in a latest-only
+  side table, `code/` history kept.

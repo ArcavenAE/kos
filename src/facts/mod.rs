@@ -60,11 +60,14 @@ macro_rules! live_at {
 
 pub mod cli;
 mod exchange;
+mod positions;
 mod read;
+mod refs;
 pub mod scip_ingest;
 mod traverse;
 
 pub use exchange::Harvest;
+pub use positions::{Position, RepoPositions, Written};
 pub use traverse::{Direction, Step};
 
 /// A version of the fact set. Opaque to the store: it only compares them.
@@ -194,13 +197,7 @@ impl FactStore {
         }
         let tx = self.conn.transaction()?;
         check_version(&tx, version)?;
-        let mut done = Applied::default();
-        for fact in retract {
-            done.retracted += retract_one(&tx, version, fact)?;
-        }
-        for fact in assert {
-            done.asserted += assert_one(&tx, version, fact)?;
-        }
+        let done = apply_facts(&tx, version, retract, assert)?;
         set_latest(&tx, version)?;
         tx.commit()?;
         Ok(done)
@@ -361,6 +358,23 @@ impl FactStore {
         let rows = stmt.query_map(args, |row| row.get(0))?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
+}
+
+/// Retract `retract`, then assert `assert`, inside `tx`.
+fn apply_facts(
+    tx: &Transaction<'_>,
+    version: Version,
+    retract: &[Fact],
+    assert: &[Fact],
+) -> Result<Applied> {
+    let mut done = Applied::default();
+    for fact in retract {
+        done.retracted += retract_one(tx, version, fact)?;
+    }
+    for fact in assert {
+        done.asserted += assert_one(tx, version, fact)?;
+    }
+    Ok(done)
 }
 
 /// Refuse a write behind the latest version.
