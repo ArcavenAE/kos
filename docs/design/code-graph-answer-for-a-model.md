@@ -38,6 +38,7 @@ In the trial, the graph arm saved tokens but took as many turns as grep, and its
   - known gaps: stable codes. The text for each code lives in kos, keyed by verb, indexer and indexer version. For Go impls, the codes come from the list in `docs/scip-ingest/indexing-recipe.md:48-60`. Tracked shell files carry a stated-gap code (81dfr, section 4a), which the architect added after the vote from 81dfr's scope.
 - `[P]` What a load measured is stored on the load, as codes and counts: `prov/implements_count` (from 81dfr), the uncovered files, the filtered counts, the kos version and the kos commit. Gap text is never stored, because rewording it would end and restart every load's fact. The gap table is keyed on the kos version, not the commit.
 - `[P]` Where coverage is `none` or `partial`, the answer lists the uncovered and changed files as the re-check scope, capped and with the total. A `full` answer lists none. No answer carries a grep pattern: a pattern from kos reads as authoritative, and it can be wrong (a Rust impl split over lines). Round 4's optional arm C2 measures a pattern, and the question goes to director only if C2 shows a gain.
+- `[P]` A load whose implementers kos derived itself, rather than read from the indexer, carries a lower `prov/grade`, and the statement names that grade (director's R-rs-grade ruling for 81dfr, 2026-11-30).
 - `[P]` No answer says "may", "possibly" or "check if unsure".
 
 ## 4. Outline
@@ -126,7 +127,7 @@ All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `carg
 
 Each recommendation is valid until 2026-12-14; the architect re-checks it then.
 
-- **R-m4, the round 4 spend.** Whether to spend about 5.0M tokens (an estimate) on the round. Recommended: run it after d4p4h merges, with arms A, B and C only, and add D and C2 only if B and C differ.
+- **R-m4, the round 4 spend (with director, 2026-11-30).** Whether to spend about 5.0M tokens (an estimate) on the round. Recommended: run it after d4p4h merges, with arms A, B and C only, and add D and C2 only if B and C differ.
 - **R4** (MCP timing) stays open; nothing here designs the MCP payload.
 - **R-hint** goes back to director only if arm C2 shows a gain.
 
