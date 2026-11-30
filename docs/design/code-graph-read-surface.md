@@ -107,7 +107,7 @@ efficiently and effectively, and the trial's own observations.
 
 | Case | Today | Proposed `[P]` |
 |---|---|---|
-| Rust | works (usher, kos) | unchanged |
+| Rust | refs works (usher, kos). impls has no source: the corporate trial team reports 0 relationships in the usher index from rust-analyzer 1.99.1, against 594 `is_implementation` relationships in marvel's scip-go index (not verified here). kos reads only those relationships (`src/facts/scip_ingest.rs:264` and `:294`) | a source for Rust implementers: another indexer's output, or kos deriving them from rust-analyzer's data. Not an ingest fix |
 | Go, module at the root | works, three-pass script | unchanged |
 | Go, modules below the root | `go list ./...` fails at the root (director: `cmd/director-mcp`, `probe/leaf-fabric/fabtool`) | index each `go.mod` directory, prefix paths with it, one load per module or one merged load |
 | Python | no path; the ingest refuses a scip-python index | accept a scip-python index with its own health check. The index is built where npm is allowed (CI), never on a fleet host, and fetched as an artifact |
