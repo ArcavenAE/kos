@@ -254,7 +254,7 @@ fn ingest_reads_implements_from_a_real_rust_analyzer_index() {
         fs::write(&log, "rust-analyzer\nindexed 2 files\n").unwrap();
         let p = |path: &Path| path.to_str().unwrap().to_string();
 
-        let (code, _, err) = kos(&[
+        let (code, ingest_out, err) = kos(&[
             "facts",
             "ingest-scip",
             "--db",
@@ -281,39 +281,49 @@ fn ingest_reads_implements_from_a_real_rust_analyzer_index() {
             "{name}: Shape# should list Circle# as an implementer; got {out:?}"
         );
 
-        // The derived facts are not compiler grade, and the load says so.
-        let (code, out, err) = kos(&[
-            "facts",
-            "as-of",
-            "--db",
-            &p(&db),
-            "--at",
-            "1",
-            "--entity",
-            "load/rust-impls@1",
-            "--json",
-        ]);
+        // The derived facts are not compiler grade. A reader that knows only
+        // `prov/grade` finds them under the lower grade and none under
+        // `compiler`.
+        let (code, out, err) = kos(&["facts", "as-of", "--db", &p(&db), "--at", "1", "--json"]);
         assert_eq!(code, 0, "{name}: as-of failed: {err}");
-        let load: Vec<(String, String)> = out
+        let rows: Vec<Value> = out
             .lines()
-            .map(|l| {
-                let v: Value = serde_json::from_str(l).unwrap();
-                (
-                    v["a"].as_str().unwrap().to_string(),
-                    v["v"].as_str().unwrap().to_string(),
-                )
-            })
+            .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        let get = |key: &str| load.iter().find(|(a, _)| a == key).map(|(_, v)| v.as_str());
+        let str_of = |v: &Value, k: &str| v[k].as_str().unwrap().to_string();
+        let with_grade = |grade: &str| -> Vec<String> {
+            rows.iter()
+                .filter(|r| str_of(r, "a") == "prov/grade" && str_of(r, "v") == grade)
+                .map(|r| str_of(r, "e"))
+                .collect()
+        };
+        let derived = with_grade("derived-from-symbols");
         assert_eq!(
-            get("prov/grade_implements"),
-            Some("derived-from-symbols"),
-            "{name}: the load must carry the lower grade for implements; got {load:?}"
+            derived,
+            vec!["load/rust-impls@1/implements".to_string()],
+            "{name}: one load entity holds the lower grade"
         );
-        assert_ne!(
-            get("prov/grade_implements"),
-            Some("compiler"),
-            "{name}: derived implementers must not read as compiler grade"
+        assert_eq!(
+            with_grade("compiler"),
+            vec!["load/rust-impls@1".to_string()],
+            "{name}: the compiler load stays on its own entity"
+        );
+        // The lower-grade entity says which facts it grades; the compiler one
+        // names none of them.
+        let covers = |entity: &str| -> Vec<String> {
+            rows.iter()
+                .filter(|r| str_of(r, "e") == entity && str_of(r, "a") == "prov/attribute")
+                .map(|r| str_of(r, "v"))
+                .collect()
+        };
+        assert_eq!(covers(&derived[0]), vec!["code/implements".to_string()]);
+        assert!(
+            covers("load/rust-impls@1").is_empty(),
+            "{name}: the compiler load must not claim code/implements"
+        );
+        assert!(
+            ingest_out.contains("implements: derived=1 "),
+            "{name}: the ingest output should report the derived count; got {ingest_out:?}"
         );
     }
 }
