@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
+use kos::facts::store_path::db_or_default;
 
 /// KOS; Knowledge Operating System
 ///
@@ -279,15 +280,17 @@ enum Commands {
     },
 }
 
-/// `kos facts <action>`. Every action names its store with a required --db;
-/// kos decides no default location.
+/// `kos facts <action>`. An action names its store with --db; without it the
+/// store is the default one for the checkout's `origin` remote, under the user's
+/// cache directory (`kos facts where` prints it).
 #[derive(clap::Subcommand)]
 enum FactsAction {
     /// Assert the facts of a harvested-facts YAML file at version --at
     Load {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to assert the facts at
         #[arg(long)]
@@ -299,9 +302,10 @@ enum FactsAction {
 
     /// Load the facts of a SCIP index (one repo at one commit) at version --at
     IngestScip {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to assert the facts at
         #[arg(long)]
@@ -335,9 +339,10 @@ enum FactsAction {
 
     /// Replay a JSONL export into an empty fact store
     Import {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// A JSONL export (a .yaml file goes to `kos facts load`)
         file: PathBuf,
@@ -345,9 +350,10 @@ enum FactsAction {
 
     /// Write the whole history as JSONL, to stdout or to a new file
     Export {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// Write to this file instead of stdout; an existing file is refused
         #[arg(long)]
@@ -356,9 +362,10 @@ enum FactsAction {
 
     /// Print the facts that hold at version --at
     AsOf {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read
         #[arg(long)]
@@ -379,9 +386,10 @@ enum FactsAction {
 
     /// Print what changed from version --from to version --to
     Diff {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The earlier version
         #[arg(long)]
@@ -399,9 +407,10 @@ enum FactsAction {
     /// Print where a symbol is defined and referenced, one row per occurrence,
     /// as the store holds at --at
     Refs {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read; the latest when left out
         #[arg(long)]
@@ -546,9 +555,10 @@ enum FactsAction {
 
     /// Print the symbols that implement a symbol, as the store holds at --at
     Impls {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read; the latest when left out
         #[arg(long)]
@@ -569,9 +579,10 @@ enum FactsAction {
 
     /// Print the repos that depend on a package, as the store holds at --at
     Dependents {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read; the latest when left out
         #[arg(long)]
@@ -588,6 +599,17 @@ enum FactsAction {
 
         /// The package, whole or its tail after a space (for example `serde 1.0`)
         query: String,
+    },
+
+    /// Print the default store for a checkout: its path and its key, creating nothing
+    Where {
+        /// The checkout; the working directory when left out
+        #[arg(long)]
+        checkout: Option<PathBuf>,
+
+        /// Output one JSON object: {path, key}
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -1072,7 +1094,9 @@ fn main() -> anyhow::Result<()> {
         }
 
         Commands::Facts { action } => match action {
-            FactsAction::Load { db, at, file } => kos::facts::cli::load(&db, at, &file)?,
+            FactsAction::Load { db, at, file } => {
+                kos::facts::cli::load(&db_or_default(db, std::env::current_dir)?, at, &file)?
+            }
             FactsAction::IngestScip {
                 db,
                 at,
@@ -1083,7 +1107,7 @@ fn main() -> anyhow::Result<()> {
                 checkout,
                 golist,
             } => kos::facts::cli::ingest_scip(&kos::facts::cli::IngestScip {
-                db: &db,
+                db: &db_or_default(db, || Ok(checkout.clone()))?,
                 at,
                 repo: &repo,
                 commit: &commit,
@@ -1092,17 +1116,27 @@ fn main() -> anyhow::Result<()> {
                 checkout: &checkout,
                 go_list: golist.as_deref(),
             })?,
-            FactsAction::Import { db, file } => kos::facts::cli::import(&db, &file)?,
-            FactsAction::Export { db, out } => kos::facts::cli::export(&db, out.as_deref())?,
+            FactsAction::Import { db, file } => {
+                kos::facts::cli::import(&db_or_default(db, std::env::current_dir)?, &file)?
+            }
+            FactsAction::Export { db, out } => {
+                kos::facts::cli::export(&db_or_default(db, std::env::current_dir)?, out.as_deref())?
+            }
             FactsAction::AsOf {
                 db,
                 at,
                 entity,
                 attribute,
                 json,
-            } => kos::facts::cli::as_of(&db, at, entity.as_deref(), attribute.as_deref(), json)?,
+            } => kos::facts::cli::as_of(
+                &db_or_default(db, std::env::current_dir)?,
+                at,
+                entity.as_deref(),
+                attribute.as_deref(),
+                json,
+            )?,
             FactsAction::Diff { db, from, to, json } => {
-                kos::facts::cli::diff(&db, from, to, json)?;
+                kos::facts::cli::diff(&db_or_default(db, std::env::current_dir)?, from, to, json)?;
             }
             FactsAction::Refs {
                 db,
@@ -1111,16 +1145,25 @@ fn main() -> anyhow::Result<()> {
                 limit,
                 checkout,
                 query,
-            } => kos::facts::cli::refs(
-                &kos::facts::cli::ReadArgs {
-                    db: &db,
-                    query: &query,
-                    at,
-                    json,
-                    limit,
-                },
-                checkout.as_deref(),
-            )?,
+            } => {
+                // A verb that takes --checkout resolves its default store from that
+                // checkout, as ingest-scip and where do; otherwise from the working
+                // directory, and only when --db is absent.
+                let db = db_or_default(db, || match &checkout {
+                    Some(c) => Ok(c.clone()),
+                    None => std::env::current_dir(),
+                })?;
+                kos::facts::cli::refs(
+                    &kos::facts::cli::ReadArgs {
+                        db: &db,
+                        query: &query,
+                        at,
+                        json,
+                        limit,
+                    },
+                    checkout.as_deref(),
+                )?;
+            }
             FactsAction::Callers {
                 db,
                 at,
@@ -1199,7 +1242,7 @@ fn main() -> anyhow::Result<()> {
                 limit,
                 query,
             } => kos::facts::cli::impls(&kos::facts::cli::ReadArgs {
-                db: &db,
+                db: &db_or_default(db, std::env::current_dir)?,
                 query: &query,
                 at,
                 json,
@@ -1212,12 +1255,19 @@ fn main() -> anyhow::Result<()> {
                 limit,
                 query,
             } => kos::facts::cli::dependents(&kos::facts::cli::ReadArgs {
-                db: &db,
+                db: &db_or_default(db, std::env::current_dir)?,
                 query: &query,
                 at,
                 json,
                 limit,
             })?,
+            FactsAction::Where { checkout, json } => {
+                let checkout = match checkout {
+                    Some(c) => c,
+                    None => std::env::current_dir()?,
+                };
+                kos::facts::store_path::where_cmd(&checkout, json)?;
+            }
         },
 
         Commands::Version => {

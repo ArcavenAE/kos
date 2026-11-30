@@ -65,6 +65,7 @@ mod positions;
 mod read;
 mod refs;
 pub mod scip_ingest;
+pub mod store_path;
 mod traverse;
 
 pub use exchange::Harvest;

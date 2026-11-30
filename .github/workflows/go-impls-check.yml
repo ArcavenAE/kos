@@ -1,0 +1,58 @@
+# Go implementers check (aae-orc-sgnm6, design section 3 of
+# docs/design/code-graph-other-languages.md).
+#
+# Runs tests/fixtures/go-impls/check.sh and check-indexer-version.sh, which no
+# other workflow runs, on a pull request that changes the Go side of the
+# ingest: src/facts/, scripts/scip-go-index.sh, the go-impls fixture or this
+# file. Other pull requests do not run it. It can also be dispatched by hand.
+name: Go implementers check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/go-impls-check.yml'
+      - 'src/facts/**'
+      - 'scripts/scip-go-index.sh'
+      - 'tests/fixtures/go-impls/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  go-impls:
+    name: Go implementers check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install scip-go
+        run: go install github.com/scip-code/scip-go/cmd/scip-go@v0.2.10
+
+      - name: Build kos
+        run: cargo build --quiet
+
+      - name: Run the Go implementers check
+        env:
+          KOS: ${{ github.workspace }}/target/debug/kos
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          tests/fixtures/go-impls/check.sh
+          tests/fixtures/go-impls/check-indexer-version.sh

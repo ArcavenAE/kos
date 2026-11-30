@@ -390,7 +390,7 @@ fn load_refuses_a_jsonl_file_and_import_refuses_a_yaml_file_each_with_a_hint() {
 }
 
 #[test]
-fn at_is_the_version_flag_and_version_is_not_a_facts_flag_and_db_is_required() {
+fn at_is_the_version_flag_and_version_is_not_a_facts_flag() {
     let dir = tempfile::tempdir().unwrap();
     let db = awkward_store(dir.path());
     let ok = kos(&["facts", "as-of", "--db", &s(&db), "--at", "1"]);
@@ -405,12 +405,35 @@ fn at_is_the_version_flag_and_version_is_not_a_facts_flag_and_db_is_required() {
     assert_eq!(wrong.stdout, "", "and it must not print kos's own version");
     let wrong_load = kos(&["facts", "load", "--db", &s(&db), "--version", "1", "x.yaml"]);
     assert_eq!(wrong_load.code, 2);
-    let no_db = kos(&["facts", "as-of", "--at", "1"]);
+    // Inverted on purpose (aae-orc-mwws7): --db used to be required, with no
+    // default location. Now a read with no --db looks for the default store of
+    // the working directory's checkout. In a directory that is no checkout it
+    // is refused, with a hint that names --db (tests/facts_default_store.rs
+    // holds the rest of the default-store cases).
+    let no_checkout = tempfile::tempdir().unwrap();
+    let no_db = Command::new(env!("CARGO_BIN_EXE_kos"))
+        .args(["facts", "as-of", "--at", "1"])
+        .current_dir(no_checkout.path())
+        .env_remove("KOS_WORKSPACE")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            no_checkout.path().parent().unwrap(),
+        )
+        .output()
+        .unwrap();
     assert_eq!(
-        no_db.code, 2,
-        "--db is required, there is no default location"
+        no_db.status.code(),
+        Some(1),
+        "with no --db and no checkout there is no store to read"
     );
-    assert!(no_db.stderr.contains("--db"), "{:?}", no_db.stderr);
+    let stderr = String::from_utf8(no_db.stderr).unwrap();
+    assert!(
+        has_hint(&stderr) && stderr.contains("--db"),
+        "the refusal names --db: {stderr:?}"
+    );
 }
 
 // ---- review round 1 on kos#194: every refusal carries a hint line, and a
