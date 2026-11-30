@@ -438,9 +438,10 @@ enum FactsAction {
     /// Print the functions and methods that use a symbol (references; SCIP
     /// marks no calls)
     Callers {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read; the latest when left out
         #[arg(long)]
@@ -482,9 +483,10 @@ enum FactsAction {
 
     /// Print what a function or method uses
     Callees {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read; the latest when left out
         #[arg(long)]
@@ -523,9 +525,10 @@ enum FactsAction {
     /// Print what a change to a symbol touches: users, users through an
     /// interface, implementers and test files
     Impact {
-        /// The fact store file
+        /// The fact store file; without it, the default store for this checkout's
+        /// origin remote (see `kos facts where`)
         #[arg(long)]
-        db: PathBuf,
+        db: Option<PathBuf>,
 
         /// The version to read; the latest when left out
         #[arg(long)]
@@ -661,6 +664,19 @@ enum CharterAction {
         #[arg(long, short)]
         quiet: bool,
     },
+}
+
+/// The store a verb that takes --checkout reads: --db when given, else the
+/// default store of that checkout, as ingest-scip and where resolve it, else of
+/// the working directory.
+fn db_for_checkout(
+    db: Option<PathBuf>,
+    checkout: Option<&std::path::Path>,
+) -> Result<PathBuf, kos::error::KosError> {
+    db_or_default(db, || match checkout {
+        Some(c) => Ok(c.to_path_buf()),
+        None => std::env::current_dir(),
+    })
 }
 
 fn main() -> anyhow::Result<()> {
@@ -1145,25 +1161,16 @@ fn main() -> anyhow::Result<()> {
                 limit,
                 checkout,
                 query,
-            } => {
-                // A verb that takes --checkout resolves its default store from that
-                // checkout, as ingest-scip and where do; otherwise from the working
-                // directory, and only when --db is absent.
-                let db = db_or_default(db, || match &checkout {
-                    Some(c) => Ok(c.clone()),
-                    None => std::env::current_dir(),
-                })?;
-                kos::facts::cli::refs(
-                    &kos::facts::cli::ReadArgs {
-                        db: &db,
-                        query: &query,
-                        at,
-                        json,
-                        limit,
-                    },
-                    checkout.as_deref(),
-                )?;
-            }
+            } => kos::facts::cli::refs(
+                &kos::facts::cli::ReadArgs {
+                    db: &db_for_checkout(db, checkout.as_deref())?,
+                    query: &query,
+                    at,
+                    json,
+                    limit,
+                },
+                checkout.as_deref(),
+            )?,
             FactsAction::Callers {
                 db,
                 at,
@@ -1177,7 +1184,7 @@ fn main() -> anyhow::Result<()> {
                 query,
             } => kos::facts::cli::callers(&kos::facts::cli::WalkArgs {
                 read: kos::facts::cli::ReadArgs {
-                    db: &db,
+                    db: &db_for_checkout(db, checkout.as_deref())?,
                     query: &query,
                     at,
                     json,
@@ -1201,7 +1208,7 @@ fn main() -> anyhow::Result<()> {
                 query,
             } => kos::facts::cli::callees(&kos::facts::cli::WalkArgs {
                 read: kos::facts::cli::ReadArgs {
-                    db: &db,
+                    db: &db_for_checkout(db, checkout.as_deref())?,
                     query: &query,
                     at,
                     json,
@@ -1223,7 +1230,7 @@ fn main() -> anyhow::Result<()> {
                 query,
             } => kos::facts::cli::impact(&kos::facts::cli::WalkArgs {
                 read: kos::facts::cli::ReadArgs {
-                    db: &db,
+                    db: &db_for_checkout(db, checkout.as_deref())?,
                     query: &query,
                     at,
                     json,
