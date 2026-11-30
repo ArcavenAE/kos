@@ -67,7 +67,7 @@ Whether the statement stops the grep check is this ticket's claim. The trial kit
 
 ## 6. Tickets, edges and red tests
 
-Five flat tickets, with no parent. aae-orc-d4p4h keeps its id for the completeness statement, so #237's edge from d4p4h to hypo3 holds. The four new tickets are a real later split of d4p4h (bd-hierarchy case 1). d4p4h closes on merge, with a `REMAINING:` line for round 4.
+Six flat tickets, with no parent. aae-orc-d4p4h keeps its id for the completeness statement, so #237's edge from d4p4h to hypo3 holds. The five new tickets are a real later split of d4p4h (bd-hierarchy case 1). d4p4h closes on merge. Round 4 gets its own ticket, T-round4, rather than a `REMAINING:` line on d4p4h: it lands as its own PR (the run's data and a tool-call column in `usage/`), by another team, after d4p4h merges, and a closed ticket with a remaining line reads the same as a finished one (finding-152).
 
 | Ticket | Scope | Depends on |
 |---|---|---|
@@ -76,6 +76,7 @@ Five flat tickets, with no parent. aae-orc-d4p4h keeps its id for the completene
 | T-outline (aae-orc-vkon2) | section 4, small form | T-order, aae-orc-d4p4h (the statement) |
 | T-outline-sig (aae-orc-dmp5v) | section 4, kind and signature | 81dfr's T-rs-check (fill rates), T-outline; branches after hypo3 T-ingest and aae-orc-81dfr (same file) |
 | T-outline-lines (aae-orc-z2v1h) | section 4, line numbers | aae-orc-l00v9, T-outline |
+| T-round4 (to be filed) | section 5, round 4 run by the corporate trial team, and a tool-call column in `usage/` (R-m4) | aae-orc-d4p4h |
 
 The new tickets were filed flat in bd on 2026-11-30, with their edges; the ids are in the table.
 
