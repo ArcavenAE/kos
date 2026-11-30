@@ -181,6 +181,16 @@ impl FactStore {
         Ok(found > 0)
     }
 
+    /// Whether the store has the index `callees` reads the table by. One
+    /// gains it at its next load.
+    pub(super) fn has_enclosing_index(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'occurrences_enclosing')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Whether the store holds any position.
     pub(super) fn has_positions(&self) -> Result<bool> {
         if !self.has_position_tables()? {

@@ -31,6 +31,8 @@ const QUOTAS: [usize; 3] = [20, 10, 5];
 
 const RUST_TESTS: &str = "Rust tests inside source files are not recognised as test files";
 
+const NO_ENCLOSING_INDEX: &str = "this store has no enclosing index yet, so callees reads the whole positions table; the next load adds it";
+
 /// The kind a symbol's last descriptor names.
 fn kind_of(symbol: &str) -> &'static str {
     const SUFFIXES: [(&str, &str); 8] = [
@@ -594,6 +596,9 @@ pub(super) fn callees(args: &WalkArgs<'_>) -> Result<()> {
     let mut reader = Reader::new(&store, version, args.work)?;
     let home = home_repos(&mut reader, &symbol)?;
     let applies = args.all || is_method(&symbol);
+    if reader.has_table && !store.has_enclosing_index()? {
+        reader.notes.insert(NO_ENCLOSING_INDEX.to_string());
+    }
     let walked = breadth_first(&symbol, args.depth, 1, |element, _, _| {
         let candidates = if applies {
             reader.uses(element, args.all)?
@@ -702,7 +707,10 @@ pub(super) fn impact(args: &WalkArgs<'_>) -> Result<()> {
     }
     let mut implementers = Vec::new();
     for implementer in store.entities_with("code/implements", &symbol, version)? {
-        implementers.push(implementer_row(&mut reader, implementer)?);
+        // scip-go writes some interface methods as implementing themselves.
+        if implementer != symbol {
+            implementers.push(implementer_row(&mut reader, implementer)?);
+        }
     }
     implementers.sort_by(|a, b| (&a.site, &a.symbol).cmp(&(&b.site, &b.symbol)));
     let test_files: BTreeSet<String> = users
