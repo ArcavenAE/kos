@@ -1207,6 +1207,27 @@ fn rust_in_file_test_module_reported_as_a_gap() {
     );
 }
 
+// 37: scip-go writes an interface method as implementing itself (16 such facts
+// on marvel).
+#[test]
+fn impact_never_lists_the_symbol_as_its_own_implementer() {
+    let w = World::new(&["x.go"]);
+    let mut x = doc("x.go", vec![def("I#M.", 1, 1), def("T#M().", 10, 14)]);
+    x.symbols = vec![
+        info("I#M.", Kind::MethodSpecification, &["I#M."]),
+        info("T#M().", Kind::Method, &["I#M."]),
+    ];
+    w.load(1, &index(vec![x]));
+    let got = w.run("impact", &[], "I#M.");
+    assert_eq!(
+        group(&got, "implementers:"),
+        vec![format!("demo:x.go:11\timplementer\t{}", stored("T#M()."))],
+        "{}",
+        got.stdout
+    );
+    assert!(got.head.contains(", 1 implementer, "), "{}", got.head);
+}
+
 // ---------------------------------------------------------------------- index
 
 fn has_enclosing_index(w: &World) -> bool {
