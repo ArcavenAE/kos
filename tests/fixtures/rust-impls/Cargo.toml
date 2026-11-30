@@ -1,0 +1,8 @@
+[package]
+name = "rust-impls"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone: the kos workspace root must not claim this crate.
+[workspace]

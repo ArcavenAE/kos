@@ -1,0 +1,130 @@
+# Golden Rust index (aae-orc-sgnm6, T-rs-check; design section 3 of
+# docs/design/code-graph-other-languages.md).
+#
+# Indexes tests/fixtures/rust-impls with rust-analyzer on a hosted runner, at
+# 1.99.1 and at stable, and uploads each index with a sidecar that records the
+# run. A person commits those files from the artifact: nothing here pushes. The
+# committed files are tests/fixtures/rust-impls/ra-1.99.1.scip,
+# ra-stable-<version>.scip and a .json beside each, and tests/rs_golden.rs reads
+# them. The same workflow runs tests/fixtures/go-impls/check.sh, which no other
+# workflow runs.
+#
+# The pull_request paths leave out the committed index files, so committing the
+# bytes does not run this again.
+name: Rust index golden
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-index-golden.yml'
+      - 'tests/fixtures/rust-impls/Cargo.toml'
+      - 'tests/fixtures/rust-impls/src/**'
+      - 'examples/scip_counts.rs'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  index:
+    name: Index (rust-analyzer ${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ['1.99.1', 'stable']
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install the toolchain with rust-src and rust-analyzer
+        run: rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component rust-src --component rust-analyzer
+
+      - name: Index the fixture crate
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          out="$PWD/golden"
+          mkdir -p "$out"
+          rustc_version=$(rustup run "$TOOLCHAIN" rustc --version | awk '{print $2}')
+          if [[ $TOOLCHAIN == stable ]]; then
+            name="ra-stable-$rustc_version"
+          else
+            name="ra-$TOOLCHAIN"
+          fi
+          ra_version=$(rustup run "$TOOLCHAIN" rust-analyzer --version)
+          sysroot=$(rustup run "$TOOLCHAIN" rustc --print sysroot)
+          if [[ -d $sysroot/lib/rustlib/src/rust/library ]]; then
+            rust_src=true
+          else
+            rust_src=false
+          fi
+          (cd tests/fixtures/rust-impls && rustup run "$TOOLCHAIN" rust-analyzer scip . --output "$out/$name.scip")
+          # The repo's own toolchain builds the counter; the indexer's does not.
+          counts=$(cargo run --quiet --example scip_counts -- "$out/$name.scip")
+          jq -n \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg head_sha "$HEAD_SHA" \
+            --arg toolchain "$TOOLCHAIN" \
+            --arg rustc_version "$rustc_version" \
+            --arg rust_analyzer_version "$ra_version" \
+            --argjson rust_src_present "$rust_src" \
+            --argjson counts "$counts" \
+            '{run_id: $run_id, head_sha: $head_sha, toolchain: $toolchain,
+              rustc_version: $rustc_version,
+              rust_analyzer_version: $rust_analyzer_version,
+              rust_src_present: $rust_src_present} + $counts' >"$out/$name.json"
+          cat "$out/$name.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: golden-rust-index-${{ matrix.toolchain }}
+          path: golden/
+          if-no-files-found: error
+
+  go-impls:
+    name: Go implementers check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install scip-go
+        run: go install github.com/scip-code/scip-go/cmd/scip-go@v0.2.10
+
+      - name: Build kos
+        run: cargo build --quiet
+
+      - name: Run the Go implementers check
+        env:
+          KOS: ${{ github.workspace }}/target/debug/kos
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          tests/fixtures/go-impls/check.sh
+          tests/fixtures/go-impls/check-indexer-version.sh
