@@ -81,6 +81,8 @@ struct Doc {
     path: String,
     defs: Vec<String>,
     refs: Vec<String>,
+    /// Occurrences placed at a stated line and column, after `defs` and `refs`.
+    placed: Vec<Occurrence>,
     implements: Vec<(String, String)>,
 }
 
@@ -89,6 +91,7 @@ fn doc(path: &str) -> Doc {
         path: path.to_string(),
         defs: Vec::new(),
         refs: Vec::new(),
+        placed: Vec::new(),
         implements: Vec::new(),
     }
 }
@@ -100,6 +103,14 @@ impl Doc {
     }
     fn reference(mut self, symbol: &str) -> Self {
         self.refs.push(symbol.to_string());
+        self
+    }
+    fn at(mut self, symbol: &str, roles: i32, line: i32, col: i32) -> Self {
+        let mut o = Occurrence::new();
+        o.symbol = symbol.to_string();
+        o.symbol_roles = roles;
+        o.range = vec![line, col, col + 3];
+        self.placed.push(o);
         self
     }
     fn implements(mut self, symbol: &str, target: &str) -> Self {
@@ -126,6 +137,7 @@ fn index(tool: &str, tool_version: &str, docs: Vec<Doc>) -> Index {
         for (i, symbol) in d.refs.iter().enumerate() {
             out.occurrences.push(occurrence(symbol, 0, 100 + i));
         }
+        out.occurrences.extend(d.placed);
         for (symbol, target) in d.implements {
             let mut info = SymbolInformation::new();
             info.symbol = symbol;
@@ -1845,4 +1857,225 @@ fn one_implements_fact_seen_in_two_out_of_root_documents_is_counted_once() {
         "two documents state one relationship, which is one distinct fact; stdout: {}",
         out.stdout
     );
+}
+
+// ---------------------------------------------- occurrences (aae-orc-l00v9)
+
+/// A Go index of `repo`: `main` defined at line 2 of `main.go`, `Run` defined
+/// at line 1 of `pkg/a.go` when it is listed, and one reference to `Run` in
+/// `main.go` at each `(line, column)` of `calls`, in the order given.
+fn calls_index(repo: &str, with_pkg: bool, shift: i32, calls: &[(i32, i32)]) -> Index {
+    let module = format!("github.com/x/{repo}");
+    let main_sym = go(&module, "v1.2.3", &format!("`{module}`/main()."));
+    let run_sym = go(&module, "v1.2.3", &format!("`{module}/pkg`/Run()."));
+    let mut main = doc("main.go").at(&main_sym, DEFINITION, 2 + shift, 5);
+    for (line, col) in calls {
+        main = main.at(&run_sym, 0, line + shift, *col);
+    }
+    if !with_pkg {
+        main = main.at(&run_sym, DEFINITION, 40 + shift, 5);
+    }
+    let mut docs = vec![main];
+    if with_pkg {
+        docs.push(doc("pkg/a.go").at(&run_sym, DEFINITION, 1, 5));
+    }
+    index("scip-go", "0.2.7", docs)
+}
+
+/// The entity of the `n`th occurrence of `Run` in `main.go` of `repo`.
+fn run_occurrence(repo: &str, n: usize) -> String {
+    format!(
+        "occ/{repo}:main.go:{}:{n}",
+        go(
+            &format!("github.com/x/{repo}"),
+            ".",
+            &format!("`github.com/x/{repo}/pkg`/Run().")
+        )
+    )
+}
+
+impl World {
+    fn load_go(&self, repo: &str, at: i64, idx: &Index, checkout: &Path) -> Out {
+        let out = self.ingest(repo, &format!("c{at}"), at, idx, GO_LOG_OK, checkout);
+        accepted(&out);
+        out
+    }
+
+    /// The facts at `at` whose entity is an occurrence.
+    fn occurrence_facts_at(&self, at: i64) -> BTreeSet<Triple> {
+        self.facts_at(&self.db(), at)
+            .into_iter()
+            .filter(|(e, _, _)| e.starts_with("occ/"))
+            .collect()
+    }
+
+    /// The rows `refs --json` prints for `query` at `at`, without the trailer.
+    fn reference_rows(&self, at: i64, query: &str) -> Vec<Value> {
+        let out = kos(&[
+            "facts",
+            "refs",
+            "--db",
+            &s(&self.db()),
+            "--at",
+            &at.to_string(),
+            "--json",
+            query,
+        ]);
+        assert_eq!(out.code, 0, "refs failed: {}", out.stderr);
+        let mut rows: Vec<Value> = out
+            .stdout
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        rows.pop();
+        rows.retain(|r| r["role"] == "ref");
+        rows
+    }
+}
+
+// 18
+#[test]
+fn occ_key_survives_a_line_insert() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    let calls = [(5, 1), (9, 1)];
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &calls), &co);
+    w.load_go("kos", 2, &calls_index("kos", true, 1, &calls), &co);
+
+    let changed: BTreeSet<(String, Triple)> = w
+        .diff(&w.db(), 1, 2)
+        .into_iter()
+        .filter(|(_, (e, _, _))| e.starts_with("occ/"))
+        .collect();
+    let line = |op: &str, e: &str, v: &str| (op.to_string(), t(e, "occ/line", v));
+    let main_occ = "occ/kos:main.go:scip-go gomod github.com/x/kos . `github.com/x/kos`/main().:0";
+    let want = BTreeSet::from([
+        line("removed", main_occ, "2"),
+        line("added", main_occ, "3"),
+        line("removed", &run_occurrence("kos", 0), "5"),
+        line("added", &run_occurrence("kos", 0), "6"),
+        line("removed", &run_occurrence("kos", 1), "9"),
+        line("added", &run_occurrence("kos", 1), "10"),
+    ]);
+    assert_eq!(
+        changed, want,
+        "one inserted line moves occ/line and nothing else"
+    );
+}
+
+// 19
+#[test]
+fn ordinal_is_source_order_not_index_order() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    // Listed backwards, two of them on one line.
+    let calls = [(9, 1), (5, 8), (5, 1)];
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &calls), &co);
+
+    let place = |n: usize| {
+        let facts = w.entity_at(&run_occurrence("kos", n), 1);
+        let get = |a: &str| {
+            facts
+                .iter()
+                .find(|(attribute, _)| attribute == a)
+                .map(|(_, v)| v.clone())
+        };
+        (get("occ/line"), get("occ/col"))
+    };
+    let want = |line: &str, col: &str| (Some(line.to_string()), Some(col.to_string()));
+    assert_eq!(place(0), want("5", "1"));
+    assert_eq!(place(1), want("5", "8"));
+    assert_eq!(place(2), want("9", "1"));
+}
+
+// 20
+#[test]
+fn removed_occurrence_is_retracted() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    w.load_go(
+        "kos",
+        1,
+        &calls_index("kos", true, 0, &[(5, 1), (9, 1)]),
+        &co,
+    );
+    w.load_go("kos", 2, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+
+    assert_eq!(w.reference_rows(2, "Run().").len(), 1, "one row at 2");
+    assert_eq!(w.reference_rows(1, "Run().").len(), 2, "two rows at 1");
+}
+
+// 21
+#[test]
+fn idempotent_reload_asserts_and_retracts_zero_by_attribute() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    let idx = calls_index("kos", true, 0, &[(5, 1), (9, 1)]);
+    w.load_go("kos", 1, &idx, &co);
+    let again = w.load_go("kos", 2, &idx, &co);
+
+    let facts = w.occurrence_facts_at(1);
+    for attribute in ["occ/symbol", "occ/line", "occ/col", "occ/role"] {
+        assert_eq!(
+            facts.iter().filter(|(_, a, _)| a == attribute).count(),
+            4,
+            "{attribute}: one per occurrence"
+        );
+    }
+    let changed: Vec<(String, Triple)> = w
+        .diff(&w.db(), 1, 2)
+        .into_iter()
+        .filter(|(_, (e, _, _))| !e.starts_with("load/"))
+        .collect();
+    assert_eq!(changed, vec![], "the same index changes no fact");
+    assert!(
+        again.stdout.contains("and ended 0 for"),
+        "{:?}",
+        again.stdout
+    );
+}
+
+// 22
+#[test]
+fn removed_document_retracts_all_its_occurrences() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+    let smaller = w.checkout(
+        "kos-smaller",
+        &[("go.mod", "module x\n"), ("main.go", "package main\n")],
+    );
+    w.load_go("kos", 2, &calls_index("kos", false, 0, &[(5, 1)]), &smaller);
+
+    let of_the_document = |at: i64| {
+        w.occurrence_facts_at(at)
+            .into_iter()
+            .filter(|(e, _, _)| e.starts_with("occ/kos:pkg/a.go:"))
+            .count()
+    };
+    assert_eq!(of_the_document(1), 4, "one occurrence, four facts");
+    assert_eq!(of_the_document(2), 0, "none once the document is gone");
+}
+
+// 23
+#[test]
+fn reload_of_one_repo_leaves_other_repos_live() {
+    let w = World::new();
+    let kos_co = w.go_checkout("kos");
+    let other_co = w.go_checkout("kos2");
+    let two = [(5, 1), (9, 1)];
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &two), &kos_co);
+    w.load_go("kos2", 2, &calls_index("kos2", true, 0, &two), &other_co);
+    w.load_go("kos", 3, &calls_index("kos", true, 0, &[(5, 1)]), &kos_co);
+
+    let of = |repo: &str, at: i64| -> BTreeSet<Triple> {
+        let prefix = format!("occ/{repo}:");
+        w.occurrence_facts_at(at)
+            .into_iter()
+            .filter(|(e, _, _)| e.starts_with(&prefix))
+            .collect()
+    };
+    assert_eq!(of("kos2", 2).len(), 16, "kos2 holds four occurrences");
+    assert_eq!(of("kos2", 3), of("kos2", 2), "and keeps them");
+    assert_eq!(of("kos", 3).len(), 12, "kos ends the one it lost");
 }
