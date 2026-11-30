@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-895)
-**Status:** design only, nothing built. Every requirement is provisional (`[P]`) until director rules. Rulings needed are in section 7.
+**Status:** design only, nothing built. Requirements are tagged `[P]` (provisional). Director ruled R1a and R2a on 2026-11-30 (section 7).
 **Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `e92ce23c` (build chain B), section 5. This record plans that section; it does not change it.
 **Method:** a 5ptdd party, closed in two rounds by a forced vote with no open split. The record is on kinu, under the orchestrator's `_bmad-output/party-mode/kos-code-graph-i895-5ptdd-2026-11-30/` (rounds 1 and 2, tally in `round-2/tally-hypo3.md`).
 
@@ -20,10 +20,10 @@ An agent that cannot tell whether a graph answer matches the tree it is working 
 
 ## 2. Where a store lives
 
-- `[P]` kos alone resolves the default path, through `kos facts where [--checkout DIR]`. It prints the path and the key and creates nothing. The build script asks kos and never computes a key. This verb runs no indexer, so ruling R1 holds; R1a asks director to confirm that reading.
+- `[P]` kos alone resolves the default path, through `kos facts where [--checkout DIR]`. It prints the path and the key and creates nothing. The build script asks kos and never computes a key. This verb runs no indexer, so ruling R1 holds; Director confirmed that reading (R1a).
 - `[P]` The base is `dirs_next::cache_dir()`. dirs-next 2.0.0 is already a dependency (`Cargo.lock`; used today only for `data_dir()`, `src/orient.rs:1348`).
 - `[P]` The key comes from `origin`, normalized to `host/owner/repo`: scheme, `user@`, a default port, a trailing `/` and `.git` are dropped; the scp form `host:o/r` becomes `host/o/r`; only the host is lowercased. A key with `..` or an empty part is refused. The store is `<cache>/kos/facts/<host>_<owner>_<repo>-<first 12 hex of sha256(normalized)>/facts.db`. The hash keeps two remotes whose slugs match apart.
-- `[P]` A checkout with no remote is refused, with a hint to pass `--db`. A path key would quietly start a second store when the directory moves. This is ruling R2a.
+- `[P]` A checkout with no remote is refused, with a hint to pass `--db`. A path key would quietly start a second store when the directory moves. Director ruled this (R2a).
 - `[P]` A fork has its own `origin`, so it has its own store, and `upstream` is never read. Two clones or worktrees of one remote share one store; section 4 says how each reads its own commit.
 - `[P]` `--db` always wins, on reads and on the ingest. No environment variable sets the store.
 
@@ -114,12 +114,12 @@ No test needs a later ticket.
 
 **Trial kit.** The kit cannot score this ticket. Every round used one fixed commit (`docs/code-graph-trial/README.md:24-28`), and `score.py` compares answer lines by set equality (`score.py:54`). Whether the `built` statement stops the grep check is d4p4h's claim, so the moved-tree round (round 4) and a tool-call column in `usage/` go into d4p4h's acceptance.
 
-## 7. Rulings needed (director)
+## 7. Rulings (director, 2026-11-30)
 
-Each recommendation is valid until 2026-12-14; the architect re-checks it then.
+Director ruled both on 2026-11-30 (01M8NDH62X) and confirmed the flat split.
 
-- **R1a, `kos facts where`.** Is a verb that prints a path and runs no indexer within R1 (scripts, not a kos verb)? Recommended: yes. Two resolvers would drift.
-- **R2a, a checkout with no remote.** Options: refuse with a `--db` hint; key by path; key by root commit. Recommended: refuse.
+- **R1a, `kos facts where`. Ruled:** "yes. `kos facts where` runs no indexer, so it is inside R1; one resolver in kos, and the script asks it."
+- **R2a, a checkout with no remote. Ruled:** "refuse with a hint naming --db, as recommended."
 
 ## 8. Dissent
 
