@@ -327,6 +327,54 @@ pub fn refs(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
     with_hint(super::refs::run(args, checkout))
 }
 
+/// The occurrences a walk reads before it stops: a placeholder until a
+/// measured load sets it (aae-orc-h0s3l).
+pub const WORK_CAP: u64 = 20_000;
+
+/// What a walk verb was given besides what every read takes.
+pub struct WalkArgs<'a> {
+    pub read: ReadArgs<'a>,
+    /// Hops, at least 1.
+    pub depth: u32,
+    /// The most occurrences to read; 0 means no cap.
+    pub work: u64,
+    /// List users of every kind, not only functions and methods.
+    pub all: bool,
+    /// Do not follow the interface methods a method implements.
+    pub direct: bool,
+    /// The clone to read source lines from.
+    pub checkout: Option<&'a Path>,
+}
+
+/// Print the functions and methods that use the symbol `args` names, walking
+/// `args.depth` hops.
+///
+/// # Errors
+/// Fails on a missing store, an unresolved query, a `checkout` that is not a git
+/// checkout, or a store error.
+pub fn callers(args: &WalkArgs<'_>) -> Result<()> {
+    with_hint(super::calls::callers(args))
+}
+
+/// Print what the function or method `args` names uses, walking `args.depth`
+/// hops.
+///
+/// # Errors
+/// As [`callers`].
+pub fn callees(args: &WalkArgs<'_>) -> Result<()> {
+    with_hint(super::calls::callees(args))
+}
+
+/// Print what a change to the symbol `args` names touches: its users, the users
+/// of the interface methods it implements, its implementers and the test files
+/// among them.
+///
+/// # Errors
+/// As [`callers`].
+pub fn impact(args: &WalkArgs<'_>) -> Result<()> {
+    with_hint(super::calls::impact(args))
+}
+
 /// Print the symbols that implement the symbol `args.query` names.
 ///
 /// # Errors

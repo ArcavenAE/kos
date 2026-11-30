@@ -426,6 +426,124 @@ enum FactsAction {
         query: String,
     },
 
+    /// Print the functions and methods that use a symbol (references; SCIP
+    /// marks no calls)
+    Callers {
+        /// The fact store file
+        #[arg(long)]
+        db: PathBuf,
+
+        /// The version to read; the latest when left out
+        #[arg(long)]
+        at: Option<i64>,
+
+        /// Output JSONL: one object per row, then a trailer with the resolved
+        /// name, the counts, the limits that cut the answer short, and notes
+        #[arg(long)]
+        json: bool,
+
+        /// Show at most this many results; 0 means no cap
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+
+        /// How many hops to walk
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=5))]
+        depth: u32,
+
+        /// List every kind of symbol, not only functions and methods
+        #[arg(long)]
+        all: bool,
+
+        /// Leave out the users of the interface methods a method implements
+        #[arg(long)]
+        direct: bool,
+
+        /// The most occurrences to read; 0 means no cap
+        #[arg(long, default_value_t = kos::facts::cli::WORK_CAP)]
+        work: u64,
+
+        /// A clone of the indexed repo: each row then carries its source line,
+        /// read from the commit that was indexed, not from the working tree
+        #[arg(long)]
+        checkout: Option<PathBuf>,
+
+        /// The symbol, whole or its tail after a space or `/` (for example `FactStore#traverse().`)
+        query: String,
+    },
+
+    /// Print what a function or method uses
+    Callees {
+        /// The fact store file
+        #[arg(long)]
+        db: PathBuf,
+
+        /// The version to read; the latest when left out
+        #[arg(long)]
+        at: Option<i64>,
+
+        /// Output JSONL: one object per row, then a trailer with the resolved
+        /// name, the counts, the limits that cut the answer short, and notes
+        #[arg(long)]
+        json: bool,
+
+        /// Show at most this many results; 0 means no cap
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+
+        /// How many hops to walk
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=5))]
+        depth: u32,
+
+        /// List every kind of symbol, not only functions and methods
+        #[arg(long)]
+        all: bool,
+
+        /// The most occurrences to read; 0 means no cap
+        #[arg(long, default_value_t = kos::facts::cli::WORK_CAP)]
+        work: u64,
+
+        /// A clone of the indexed repo: each row then carries its source line,
+        /// read from the commit that was indexed, not from the working tree
+        #[arg(long)]
+        checkout: Option<PathBuf>,
+
+        /// The symbol, whole or its tail after a space or `/` (for example `FactStore#traverse().`)
+        query: String,
+    },
+
+    /// Print what a change to a symbol touches: users, users through an
+    /// interface, implementers and test files
+    Impact {
+        /// The fact store file
+        #[arg(long)]
+        db: PathBuf,
+
+        /// The version to read; the latest when left out
+        #[arg(long)]
+        at: Option<i64>,
+
+        /// Output JSONL: one object per row, then a trailer with the resolved
+        /// name, the counts, the limits that cut the answer short, and notes
+        #[arg(long)]
+        json: bool,
+
+        /// How many hops to walk
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=5))]
+        depth: u32,
+
+        /// The most occurrences to read; 0 means no cap
+        #[arg(long, default_value_t = kos::facts::cli::WORK_CAP)]
+        work: u64,
+
+        /// A clone of the indexed repo: each row then carries its source line,
+        /// read from the commit that was indexed, not from the working tree
+        #[arg(long)]
+        checkout: Option<PathBuf>,
+
+        /// The symbol, whole or its tail after a space or `/` (for example `FactStore#traverse().`)
+        query: String,
+    },
+
     /// Print the symbols that implement a symbol, as the store holds at --at
     Impls {
         /// The fact store file
@@ -1003,6 +1121,77 @@ fn main() -> anyhow::Result<()> {
                 },
                 checkout.as_deref(),
             )?,
+            FactsAction::Callers {
+                db,
+                at,
+                json,
+                limit,
+                all,
+                direct,
+                depth,
+                work,
+                checkout,
+                query,
+            } => kos::facts::cli::callers(&kos::facts::cli::WalkArgs {
+                read: kos::facts::cli::ReadArgs {
+                    db: &db,
+                    query: &query,
+                    at,
+                    json,
+                    limit,
+                },
+                depth,
+                work,
+                all,
+                direct,
+                checkout: checkout.as_deref(),
+            })?,
+            FactsAction::Callees {
+                db,
+                at,
+                json,
+                limit,
+                all,
+                depth,
+                work,
+                checkout,
+                query,
+            } => kos::facts::cli::callees(&kos::facts::cli::WalkArgs {
+                read: kos::facts::cli::ReadArgs {
+                    db: &db,
+                    query: &query,
+                    at,
+                    json,
+                    limit,
+                },
+                depth,
+                work,
+                all,
+                direct: true,
+                checkout: checkout.as_deref(),
+            })?,
+            FactsAction::Impact {
+                db,
+                at,
+                json,
+                depth,
+                work,
+                checkout,
+                query,
+            } => kos::facts::cli::impact(&kos::facts::cli::WalkArgs {
+                read: kos::facts::cli::ReadArgs {
+                    db: &db,
+                    query: &query,
+                    at,
+                    json,
+                    limit: 0,
+                },
+                depth,
+                work,
+                all: false,
+                direct: false,
+                checkout: checkout.as_deref(),
+            })?,
             FactsAction::Impls {
                 db,
                 at,
