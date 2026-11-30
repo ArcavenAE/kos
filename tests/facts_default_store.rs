@@ -627,3 +627,45 @@ fn refs_with_checkout_reads_the_store_of_that_checkout() {
         own.stderr
     );
 }
+
+#[test]
+fn walk_verbs_with_checkout_read_the_store_of_that_checkout() {
+    let w = World::new();
+    let a = w.checkout("a", Some("https://github.com/ArcavenAE/a.git"));
+    let b = w.checkout("b", Some("https://github.com/ArcavenAE/b.git"));
+    let args = w.ingest_args("a", &a);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ingest = w.kos(&a, &refs);
+    assert_eq!(ingest.code, 0, "ingest into a's store: {}", ingest.stderr);
+
+    let mut wrong = Vec::new();
+    for verb in ["callers", "callees", "impact"] {
+        // From b, with --checkout a: a's store.
+        let read = w.kos(&b, &["facts", verb, "--checkout", &s(&a), "Run()."]);
+        if read.code != 0 || !read.stdout.contains("/pkg`/Run().") {
+            wrong.push(format!(
+                "{verb} --checkout a, run in b, reads a's store: exit {}, {:?}",
+                read.code, read.stderr
+            ));
+        }
+        // With no --checkout: the working directory's store.
+        let here = w.kos(&a, &["facts", verb, "Run()."]);
+        if here.code != 0 || !here.stdout.contains("/pkg`/Run().") {
+            wrong.push(format!(
+                "{verb} in a reads a's store: exit {}, {:?}",
+                here.code, here.stderr
+            ));
+        }
+        // From b with no --checkout: b's store, which holds nothing.
+        let own = w.kos(&b, &["facts", verb, "Run()."]);
+        if own.code == 0
+            || !(has_hint_naming_db(&own.stderr) || own.stderr.contains("no fact store"))
+        {
+            wrong.push(format!(
+                "{verb} in b finds no store: exit {}, {:?}",
+                own.code, own.stderr
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
