@@ -2,9 +2,12 @@
 
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-892, I-893)
-**Status:** design only, nothing built. Every requirement below is provisional
-(tagged `[P]`) until director rules. The rulings it needs are in section 9.
+**Status:** design only, nothing built. Requirements are tagged `[P]`
+(provisional). Director ruled R1, R2, R3 and R5 on 2026-11-30; R4 is with the
+operator (section 9).
 **Tickets:** one flat ticket per item, with edges where order is real (section 8).
+**Contract:** this document is the shared contract for both build chains
+(section 8). Changes to it go through the arcaven supervisor.
 
 The code graph trial (`docs/code-graph-trial/`) found that an agent with
 `kos facts refs` answers "which files use this method" as often correctly as
@@ -44,11 +47,12 @@ for what it covers, says what it does not cover, and needs no follow-up read.
   and the source line read from the checkout at the indexed commit.
 - `[P]` The definition is always a row, marked `def`, for every symbol, whether
   or not its file also references the symbol.
-- Storage shape, for ruling R3: occurrences as their own entities in the same
-  bitemporal store (`occ/<repo>:<path>:<line>:<col>` with `occ/symbol`,
-  `occ/role` and `occ/in`) keep one store and one history. The cost is fact
-  count, which grows with occurrences rather than with (document, symbol)
-  pairs. A marvel load should be measured before the shape is fixed.
+- `[P]` Storage shape (R3, ruled): occurrences as their own entities in the
+  same bitemporal store (`occ/<repo>:<path>:<line>:<col>` with `occ/symbol`,
+  `occ/role` and `occ/in`), which keeps one store and one history. The cost is
+  fact count, which grows with occurrences rather than with (document, symbol)
+  pairs. The PR that builds this item carries the measured fact count of one
+  marvel load.
 
 ## 3. Callers, callees and impact (item 3)
 
@@ -74,12 +78,12 @@ for what it covers, says what it does not cover, and needs no follow-up read.
 
 - `[P]` A default store per repository, outside the working tree so that it
   cannot be committed by accident (for example under the user's cache
-  directory, keyed by the repository's remote). `--db` still overrides it.
-  The exact path is ruling R2.
+  directory, keyed by the repository's remote, never in the working tree).
+  `--db` still overrides it (R2, ruled).
 - `[P]` One command builds or refreshes a repository's store by running the
-  indexing recipe for its languages, then the ingest. Whether the kos binary
-  runs indexers, or this stays a script beside the ingest, is ruling R1; the
-  ingest itself stays indexer-free either way.
+  indexing recipe for its languages, then the ingest. For now that command is
+  a script beside the ingest; a `kos facts build` verb may follow (R1, ruled).
+  The ingest itself stays indexer-free.
 - `[P]` Every answer states the commit its store was built at, and whether the
   working tree has moved past it. A result row whose file changed since that
   commit is marked stale.
@@ -100,7 +104,8 @@ efficiently and effectively, and the trial's own observations.
 - `[P]` Delivery as a tool with a schema, so no usage note is needed. Under
   ADR-009 that is the MCP face over the same engine, not a second
   implementation. ADR-009 also orders the MCP face after the schema repair it
-  names; whether that still holds is ruling R4.
+  names; whether that still holds for the code facts is R4, with the operator.
+  The CLI face is built first, and this tool-with-schema part waits on R4.
 - It depends on item 5, because the completeness statement includes staleness.
 
 ## 7. Other languages (item 7)
@@ -111,35 +116,37 @@ efficiently and effectively, and the trial's own observations.
 | Go, module at the root | works, three-pass script | unchanged |
 | Go, modules below the root | `go list ./...` fails at the root (director: `cmd/director-mcp`, `probe/leaf-fabric/fabtool`) | index each `go.mod` directory, prefix paths with it, one load per module or one merged load |
 | Python | no path; the ingest refuses a scip-python index | accept a scip-python index with its own health check. The index is built where npm is allowed (CI), never on a fleet host, and fetched as an artifact |
-| Shell | no SCIP indexer | a stated gap in the completeness statement now; a syntactic fact source with a lower `prov/grade` later is ruling R5 |
+| Shell | no SCIP indexer | a stated gap in the completeness statement (R5, ruled). A syntactic fact source with a lower `prov/grade` is a later question |
 
 ## 8. Tickets
 
-| Item | Ticket | Depends on |
-|---|---|---|
-| 2 positions | aae-orc-l00v9 | |
-| 3 callers and impact | aae-orc-h0s3l | l00v9 |
-| 4 query forms | aae-orc-i345q | l00v9 |
-| 5 location and staleness | aae-orc-hypo3 | |
-| 6 model use | aae-orc-d4p4h | hypo3 |
-| 7 languages | aae-orc-81dfr | |
+| Item | Ticket | Depends on | Chain |
+|---|---|---|---|
+| 2 positions | aae-orc-l00v9 | | A |
+| 3 callers and impact | aae-orc-h0s3l | l00v9 | A |
+| 4 query forms | aae-orc-i345q | l00v9 | A |
+| 5 location and staleness | aae-orc-hypo3 | | B |
+| 6 model use | aae-orc-d4p4h | hypo3 | B |
+| 7 languages | aae-orc-81dfr | | B |
+
+The work is split into two build chains, A and B, each on its own host. Both
+build against this document.
 
 Item 1 (implementers across packages) is kos#234 and the version check is
 kos#236; both are outside this design.
 
-## 9. Rulings needed (director)
+## 9. Rulings
 
-Each recommendation is valid until 2026-12-14; the architect re-checks it then.
+Director ruled R1, R2, R3 and R5 on 2026-11-30, each as recommended. R4 is with
+the operator.
 
-- **R1, who runs indexers.** Options: a `kos facts build` verb that calls the
-  recipe, or scripts beside an indexer-free ingest. Recommended: scripts now,
-  because the ingest's refusal of unhealthy indexes stays simple, and a verb
-  later if agents need one call.
-- **R2, the default store path.** Recommended: under the user's cache
-  directory, keyed by remote, never in the working tree.
-- **R3, the occurrence shape.** Recommended: occurrence entities in the same
-  store, after one measured load of marvel.
-- **R4, MCP timing.** Whether ADR-009's ordering still holds for the code
-  facts. Recommended: ask, since the facts store is separate from the graph
-  that ordering protects.
-- **R5, shell.** Recommended: a stated gap now.
+- **R1, who runs indexers. Ruled:** scripts beside an indexer-free ingest now,
+  and a `kos facts build` verb later if agents need one call.
+- **R2, the default store path. Ruled:** under the user's cache directory,
+  keyed by remote, never in the working tree.
+- **R3, the occurrence shape. Ruled:** occurrence entities in the same store,
+  after one measured load of marvel, whose fact count the item 2 PR carries.
+- **R4, MCP timing. Open, with the operator:** whether ADR-009's ordering still
+  holds for the code facts. Until then the CLI face is built first, and item
+  6's tool-with-schema part waits.
+- **R5, shell. Ruled:** a stated gap now.
