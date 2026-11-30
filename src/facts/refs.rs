@@ -50,6 +50,11 @@ pub(super) fn repo_of(document: &str) -> &str {
 }
 
 /// The version of the latest load of `repo` at or before `version`.
+///
+/// A load that derived Rust implementers also asserts `load/<repo>@<at>/implements`
+/// with a `prov/repo` value. That entity is left out here only because
+/// `<at>/implements` does not parse as a version. Nothing else guards it, so a
+/// change to this parse must skip that entity on purpose.
 fn load_version(store: &FactStore, repo: &str, version: Version) -> Result<Option<i64>> {
     Ok(store
         .entities_with("prov/repo", repo, version)?

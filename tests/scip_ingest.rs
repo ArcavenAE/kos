@@ -2382,3 +2382,35 @@ fn impl_counters_count_trait_headers_and_leave_inherent_impls_out() {
         "one foreign trait header, and no inherent impl: {report:?}"
     );
 }
+
+#[test]
+fn a_backticked_trait_header_counts_as_unresolved() {
+    let own = |d: &str| rs("x", "0.1.0", d);
+    let a = doc("src/a.rs")
+        .def(&own("circle/Circle#"))
+        .def(&own("circle/impl#[Circle][`Mul<Self>`]mul()."));
+    let (facts, report) =
+        kos::facts::scip_ingest::facts_from_index("x", &index("rust-analyzer", "1.97.1", vec![a]));
+    assert_eq!(report.derived_implements, 0, "no fact: {facts:?}");
+    assert_eq!(
+        report.unresolved_impls, 1,
+        "a backticked trait names no own trait: {report:?}"
+    );
+}
+
+#[test]
+fn a_bracketed_backticked_implementer_is_counted_not_skipped() {
+    // rust-analyzer writes `[u8; 4]` in backticks, and the first `]` of the
+    // header sits inside them.
+    let own = |d: &str| rs("x", "0.1.0", d);
+    let a = doc("src/a.rs")
+        .def(&own("Shape#"))
+        .def(&own("impl#[`[u8; 4]`][Shape]area()."));
+    let (facts, report) =
+        kos::facts::scip_ingest::facts_from_index("x", &index("rust-analyzer", "1.97.1", vec![a]));
+    assert_eq!(report.derived_implements, 0, "no fact: {facts:?}");
+    assert_eq!(
+        report.unresolved_impls, 1,
+        "a header with a bracketed implementer is unresolved, not skipped: {report:?}"
+    );
+}
