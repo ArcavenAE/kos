@@ -1247,6 +1247,8 @@ fn a_load_creates_the_enclosing_index() {
     assert!(has_enclosing_index(&w));
 }
 
+const NO_INDEX: &str = "this store has no enclosing index yet, so callees reads the whole positions table; the next load adds it";
+
 // 30b
 #[test]
 fn a_store_without_the_index_answers_callees_and_a_reload_adds_it() {
@@ -1256,9 +1258,20 @@ fn a_store_without_the_index_answers_callees_and_a_reload_adds_it() {
         .unwrap();
     let (rows, _) = w.json("callees", &[], "a().");
     assert_eq!(reached(&rows), at_distance(&[("b().", 1), ("c().", 1)]));
+    // The scan is said at any depth.
+    for depth in ["1", "3"] {
+        let got = w.run("callees", &["--depth", depth], "a().");
+        assert!(
+            got.notes.iter().any(|n| n == NO_INDEX),
+            "depth {depth}: {}",
+            got.stdout
+        );
+    }
     assert!(!has_enclosing_index(&w), "a read creates nothing");
     w.load(2, &index(w_documents()));
     assert!(has_enclosing_index(&w));
+    let got = w.run("callees", &[], "a().");
+    assert!(!got.notes.iter().any(|n| n == NO_INDEX), "{}", got.stdout);
 }
 
 // --------------------------------------------------------------------- output
