@@ -6,8 +6,7 @@
 # run. A person commits those files from the artifact: nothing here pushes. The
 # committed files are tests/fixtures/rust-impls/ra-1.99.1.scip,
 # ra-stable-<version>.scip and a .json beside each, and tests/rs_golden.rs reads
-# them. The same workflow runs tests/fixtures/go-impls/check.sh, which no other
-# workflow runs.
+# them. The Go implementers check is in go-impls-check.yml.
 #
 # The pull_request paths leave out the committed index files, so committing the
 # bytes does not run this again.
@@ -99,32 +98,3 @@ jobs:
           name: golden-rust-index-${{ matrix.toolchain }}
           path: golden/
           if-no-files-found: error
-
-  go-impls:
-    name: Go implementers check
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: audit
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-
-      - name: Install scip-go
-        run: go install github.com/scip-code/scip-go/cmd/scip-go@v0.2.10
-
-      - name: Build kos
-        run: cargo build --quiet
-
-      - name: Run the Go implementers check
-        env:
-          KOS: ${{ github.workspace }}/target/debug/kos
-        run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
-          tests/fixtures/go-impls/check.sh
-          tests/fixtures/go-impls/check-indexer-version.sh
