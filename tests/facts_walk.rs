@@ -894,7 +894,7 @@ fn no_positions_at_all_prints_documents_without_positions_and_never_refuses() {
     assert!(
         got.notes
             .iter()
-            .any(|n| n.starts_with("demo has no recorded positions")),
+            .any(|n| n.starts_with("2 documents have no recorded positions")),
         "{}",
         got.stdout
     );
@@ -1247,8 +1247,8 @@ fn a_store_without_the_index_answers_callees_and_a_reload_adds_it() {
 fn count_line_first_on_stdout() {
     let w = World::w();
     for (verb, noun) in [
-        ("callers", " callers within depth 1"),
-        ("callees", " callees within depth 1"),
+        ("callers", " within depth 1"),
+        ("callees", " within depth 1"),
         ("impact", " within depth 2"),
     ] {
         let got = w.run(verb, &[], "b().");
