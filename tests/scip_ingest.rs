@@ -2042,22 +2042,26 @@ fn removed_occurrence_is_retracted() {
     w.load_go("kos", 2, &calls_index("kos", true, 0, &[(5, 1)]), &co);
 
     assert_eq!(w.reference_rows(2, "Run().").len(), 1, "one row at 2");
+    // The positions of 1 are gone: the facts of 1 still answer, and say so.
     let at1 = kos(&["facts", "refs", "--db", &s(&w.db()), "--at", "1", "Run()."]);
+    assert_eq!(at1.code, 0, "stderr: {}", at1.stderr);
+    let lines: Vec<&str> = at1.stdout.lines().collect();
+    assert!(
+        lines[0].ends_with(", 2 documents without positions"),
+        "{lines:?}"
+    );
     assert_eq!(
-        at1.code, 1,
-        "the positions of 1 are gone, and refs says so: {}",
-        at1.stdout
-    );
-    assert_eq!(at1.stdout, "");
-    assert!(
-        at1.stderr.contains("kos") && at1.stderr.contains("version 2"),
-        "{:?}",
-        at1.stderr
+        &lines[1..3],
+        &[
+            "kos:pkg/a.go\tdef\twithout positions",
+            "kos:main.go\tref\twithout positions",
+        ]
     );
     assert!(
-        w.code_facts_at(1)
-            .contains(&t("kos:main.go", "code/references", &run_symbol("kos"))),
-        "the code/ history still answers"
+        lines[3..]
+            .iter()
+            .any(|l| l.starts_with("note: ") && l.contains("version 2")),
+        "{lines:?}"
     );
 }
 
@@ -2130,7 +2134,7 @@ fn reload_of_one_repo_leaves_other_repos_live() {
     assert_eq!(w.positions_of("kos").len(), 3, "kos loses the one it lost");
 }
 
-// 27
+// 27, fallback 01M8NDS3XA
 #[test]
 fn a_failed_write_keeps_the_old_facts_and_the_old_positions() {
     let w = World::new();
@@ -2140,7 +2144,7 @@ fn a_failed_write_keeps_the_old_facts_and_the_old_positions() {
     assert_eq!(positions.len(), 3, "positions are written: {positions:?}");
     let facts = w.export(&w.db());
 
-    // Fail on a position the second load writes.
+    // Fail on a position the second load adds: a second call, at line 9.
     let conn = rusqlite::Connection::open(w.db()).unwrap();
     conn.execute_batch(
         "CREATE TRIGGER fail_on_position BEFORE INSERT ON occurrences WHEN NEW.line = 9
@@ -2152,7 +2156,7 @@ fn a_failed_write_keeps_the_old_facts_and_the_old_positions() {
         "kos",
         "c2",
         2,
-        &calls_index("kos", true, 0, &[(9, 1)]),
+        &calls_index("kos", true, 0, &[(5, 1), (9, 1)]),
         GO_LOG_OK,
         &co,
     );

@@ -302,18 +302,11 @@ fn dependents_returns_the_repos_that_depend_on_the_package() {
 fn as_of_reads_the_facts_of_that_version() {
     let dir = tempfile::tempdir().unwrap();
     let db = code_store(dir.path());
-    // kos was loaded again at 2, so its positions at 1 are gone: refs says so.
     let at1 = kos(&["facts", "refs", "--db", &s(&db), "--at", "1", TRAV]);
-    assert_eq!(at1.code, 1, "stdout: {}", at1.stdout);
-    assert_eq!(at1.stdout, "");
-    assert!(
-        at1.stderr.contains("kos") && at1.stderr.contains("version 2"),
-        "{:?}",
-        at1.stderr
-    );
-    assert!(at1.stderr.contains("hint:"), "{:?}", at1.stderr);
     let at2 = kos(&["facts", "refs", "--db", &s(&db), "--at", "2", TRAV]);
+    assert_eq!(at1.code, 0, "stderr: {}", at1.stderr);
     assert_eq!(at2.code, 0, "stderr: {}", at2.stderr);
+    assert!(at1.stdout.contains("kos:src/b.rs") && !at1.stdout.contains("kos:src/c.rs"));
     assert!(at2.stdout.contains("kos:src/c.rs") && !at2.stdout.contains("kos:src/b.rs"));
     let impls2 = kos(&["facts", "impls", "--db", &s(&db), "--at", "2", TRAIT]);
     assert_eq!(impls2.stdout, format!("{MEM}\n"));
@@ -738,13 +731,23 @@ fn documents_without_positions_are_counted_in_a_note() {
     let out = kos(&["facts", "refs", "--db", &s(&db), "--json", TRAV]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     let lines = json_lines(&out.stdout);
-    assert_eq!(lines.len(), 1, "only the trailer: {lines:?}");
-    let notes = lines[0]["notes"].to_string();
+    assert_eq!(lines.len(), 3, "two documents and a trailer: {lines:?}");
+    assert_eq!(lines[0]["document"], "kos:src/a.rs");
+    assert_eq!(lines[0]["line"], Value::Null);
+    assert_eq!(lines[2]["without_positions"], 2);
+    let notes = lines[2]["notes"].to_string();
     assert!(
         notes.contains("2 documents have no recorded positions"),
         "{notes}"
     );
     let text = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
+    assert_eq!(
+        rows(&text.stdout),
+        vec![
+            "kos:src/a.rs\tdef\twithout positions",
+            "kos:src/b.rs\tref\twithout positions",
+        ]
+    );
     let head = text.stdout.lines().next().unwrap_or_default();
     assert!(
         head.ends_with(", 2 documents without positions"),
@@ -752,7 +755,7 @@ fn documents_without_positions_are_counted_in_a_note() {
     );
 }
 
-// l00v9 26
+// 26, fallback 01M8NDS3XA: a guard on the rule below, not a red test
 #[test]
 fn positions_of_a_repo_not_loaded_since_answer_at_that_version() {
     let dir = tempfile::tempdir().unwrap();
@@ -779,7 +782,7 @@ fn positions_of_a_repo_not_loaded_since_answer_at_that_version() {
     );
 }
 
-// l00v9 28
+// 28, fallback 01M8NDS3XA
 #[test]
 fn positions_older_than_the_latest_load_are_not_printed() {
     let dir = tempfile::tempdir().unwrap();
@@ -801,7 +804,12 @@ fn positions_older_than_the_latest_load_are_not_printed() {
     drop(store);
     let out = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
-    assert_eq!(rows(&out.stdout), Vec::<&str>::new(), "{:?}", out.stdout);
+    assert_eq!(
+        rows(&out.stdout),
+        vec!["kos:src/a.rs\tref\twithout positions"],
+        "{:?}",
+        out.stdout
+    );
     let head = out.stdout.lines().next().unwrap_or_default();
     assert!(head.ends_with(", 1 document without positions"), "{head:?}");
     assert!(
@@ -811,4 +819,82 @@ fn positions_older_than_the_latest_load_are_not_printed() {
         "{:?}",
         out.stdout
     );
+}
+
+// 29, fallback 01M8NDS3XA
+#[test]
+fn export_and_diff_say_that_positions_are_not_carried() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = code_store(dir.path());
+    let export = kos(&["facts", "export", "--db", &s(&db)]);
+    assert_eq!(export.code, 0, "stderr: {}", export.stderr);
+    assert!(
+        export.stderr.contains("positions are not exported"),
+        "{:?}",
+        export.stderr
+    );
+    assert!(
+        !export.stdout.contains("positions are not"),
+        "the export itself is unchanged"
+    );
+    let diff = kos(&["facts", "diff", "--db", &s(&db), "--from", "1", "--to", "2"]);
+    assert_eq!(diff.code, 0, "stderr: {}", diff.stderr);
+    assert!(
+        diff.stderr.contains("positions are not compared"),
+        "{:?}",
+        diff.stderr
+    );
+    // A store with no positions says nothing.
+    let other = tempfile::tempdir().unwrap();
+    let plain = dup_store(other.path(), 1);
+    let quiet = kos(&["facts", "export", "--db", &s(&plain)]);
+    assert_eq!(quiet.stderr, "");
+}
+
+// 30, fallback 01M8NDS3XA
+#[test]
+fn a_load_whose_commit_differs_from_its_provenance_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = FactStore::open(&dir.path().join("two.db")).unwrap();
+    let got = store.apply_load(
+        v(1),
+        &[],
+        &load_of("kos", 1, "c1"),
+        &RepoPositions {
+            repo: "kos",
+            commit: "other",
+            occurrences: &[occ("src/a.rs", TRAV, 0, 0, 0, false)],
+        },
+    );
+    assert!(got.is_err(), "two commits for one load: {got:?}");
+    assert_eq!(store.latest_version().unwrap(), None, "nothing was written");
+}
+
+// 31, fallback 01M8NDS3XA
+#[test]
+fn a_load_with_no_occurrences_removes_the_repos_positions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = FactStore::open(&dir.path().join("none.db")).unwrap();
+    load(
+        &mut store,
+        1,
+        "kos",
+        "c1",
+        &[],
+        &[],
+        &[occ("src/a.rs", TRAV, 0, 0, 0, false)],
+    );
+    let (_, positions) = store
+        .apply_load(
+            v(2),
+            &[],
+            &load_of("kos", 2, "c2"),
+            &RepoPositions {
+                repo: "kos",
+                commit: "c2",
+                occurrences: &[],
+            },
+        )
+        .unwrap();
+    assert_eq!((positions.written, positions.removed), (0, 1));
 }
