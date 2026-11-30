@@ -662,8 +662,8 @@ fn refs_with_checkout_reads_the_store_of_that_checkout() {
 #[test]
 fn walk_verbs_with_checkout_read_the_store_of_that_checkout() {
     let w = World::new();
-    let a = w.checkout("a", Some("https://github.com/ArcavenAE/a.git"));
-    let b = w.checkout("b", Some("https://github.com/ArcavenAE/b.git"));
+    let a = w.checkout("a", Some("https://git.example.invalid/ArcavenAE/a.git"));
+    let b = w.checkout("b", Some("https://git.example.invalid/ArcavenAE/b.git"));
     let args = w.ingest_args("a", &a);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let ingest = w.kos(&a, &refs);
