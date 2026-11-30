@@ -45,7 +45,7 @@ impl Row {
     }
 }
 
-fn repo_of(document: &str) -> &str {
+pub(super) fn repo_of(document: &str) -> &str {
     document.split_once(':').map_or(document, |(repo, _)| repo)
 }
 
@@ -59,16 +59,16 @@ fn load_version(store: &FactStore, repo: &str, version: Version) -> Result<Optio
 }
 
 /// Whether a repo's positions answer the version read.
-enum Positions {
+pub(super) enum Positions {
     /// They do, and are of this commit.
     Of(String),
     /// The repo has none.
     None,
-    /// It has some, which do not: the note says why.
+    /// It has some, which do not, and why: the start of a note.
     Not(String),
 }
 
-fn positions_at(store: &FactStore, repo: &str, version: Version) -> Result<Positions> {
+pub(super) fn positions_at(store: &FactStore, repo: &str, version: Version) -> Result<Positions> {
     let Some(load) = store.position_load(repo)? else {
         return Ok(Positions::None);
     };
@@ -82,15 +82,37 @@ fn positions_at(store: &FactStore, repo: &str, version: Version) -> Result<Posit
     Ok(match why {
         None => Positions::Of(load.commit),
         Some(why) => Positions::Not(format!(
-            "positions of {repo} are from version {}, {why}: its documents are listed without positions",
+            "positions of {repo} are from version {}, {why}",
             load.version
         )),
     })
 }
 
+/// The note on a repo whose positions do not answer, whose documents are listed.
+pub(super) fn not_placed(why: &str) -> String {
+    format!("{why}: its documents are listed without positions")
+}
+
+/// The note on `n` documents that never had positions.
+pub(super) fn never_placed(n: usize) -> String {
+    let have = if n == 1 { "has" } else { "have" };
+    format!(
+        "{} {have} no recorded positions: `kos facts ingest-scip` records them when it loads the repo again",
+        counted(n, "document")
+    )
+}
+
+/// The note a text answer ends with when it names no checkout.
+pub(super) const NO_CHECKOUT: &str =
+    "no source lines: --checkout <path> reads them from the indexed commit";
+
 /// Source lines read from the git objects of one checkout.
-struct Checkout<'a> {
+pub(super) struct Checkout<'a> {
     root: &'a Path,
+    /// `./` in a work tree, where an index's paths are relative to the
+    /// directory named, which may be below the git root. A bare clone has no
+    /// work tree to be below, and takes none.
+    here: &'static str,
     /// Whether each commit asked for is in the checkout.
     commits: BTreeMap<String, bool>,
     /// The lines of each `<commit>:<path>` asked for.
@@ -98,7 +120,7 @@ struct Checkout<'a> {
 }
 
 impl<'a> Checkout<'a> {
-    fn open(root: &'a Path) -> Result<Self> {
+    pub(super) fn open(root: &'a Path) -> Result<Self> {
         let is_checkout = crate::gitenv::git_in(root)
             .args(["rev-parse", "--git-dir"])
             .output()
@@ -109,8 +131,13 @@ impl<'a> Checkout<'a> {
                 "pass --checkout the clone that was indexed, or leave it out",
             ));
         }
+        let in_work_tree = crate::gitenv::git_in(root)
+            .args(["rev-parse", "--is-inside-work-tree"])
+            .output()
+            .is_ok_and(|out| out.stdout.starts_with(b"true"));
         Ok(Self {
             root,
+            here: if in_work_tree { "./" } else { "" },
             commits: BTreeMap::new(),
             files: BTreeMap::new(),
         })
@@ -123,7 +150,7 @@ impl<'a> Checkout<'a> {
     }
 
     /// Line `line` (1-based) of `path` at `commit`, or why there is none.
-    fn line(
+    pub(super) fn line(
         &mut self,
         commit: &str,
         path: &str,
@@ -147,7 +174,7 @@ impl<'a> Checkout<'a> {
                 "commit {commit} is not in the checkout, so its rows have no source line"
             )));
         }
-        let spec = format!("{commit}:{path}");
+        let spec = format!("{commit}:{}{path}", self.here);
         if !self.files.contains_key(&spec) {
             let lines = self
                 .git(&["show", "--end-of-options", &spec])?
@@ -169,7 +196,7 @@ impl<'a> Checkout<'a> {
 }
 
 /// `n` and the noun, plural unless `n` is 1.
-fn counted(n: usize, noun: &str) -> String {
+pub(super) fn counted(n: usize, noun: &str) -> String {
     let s = if n == 1 { "" } else { "s" };
     format!("{n} {noun}{s}")
 }
@@ -220,7 +247,7 @@ fn gather(store: &FactStore, symbol: &str, version: Version) -> Result<Answer> {
         for document in documents.iter().filter(|d| !placed.contains(*d)) {
             match repos.get(repo_of(document)) {
                 Some(Positions::Not(why)) => {
-                    notes.insert(why.clone());
+                    notes.insert(not_placed(why));
                 }
                 _ => {
                     never.insert(document);
@@ -236,11 +263,7 @@ fn gather(store: &FactStore, symbol: &str, version: Version) -> Result<Answer> {
         }
     }
     if !never.is_empty() {
-        let have = if never.len() == 1 { "has" } else { "have" };
-        notes.insert(format!(
-            "{} {have} no recorded positions: `kos facts ingest-scip` records them when it loads the repo again",
-            counted(never.len(), "document")
-        ));
+        notes.insert(never_placed(never.len()));
     }
     rows.sort_by(|a, b| {
         (!a.is_definition, &a.document, a.at).cmp(&(!b.is_definition, &b.document, b.at))
@@ -318,9 +341,7 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
         sources.push(source);
     }
     if checkout.is_none() && occurrences > 0 {
-        notes.insert(
-            "no source lines: --checkout <path> reads them from the indexed commit".to_string(),
-        );
+        notes.insert(NO_CHECKOUT.to_string());
     }
     if defs == 0 && !has_definition_fact {
         notes.insert("no definition of this symbol in the store".to_string());
