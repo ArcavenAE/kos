@@ -595,3 +595,35 @@ fn the_default_store_directories_are_private() {
         );
     }
 }
+
+// ---- the fold with main (kos#249 added refs --checkout): a verb that takes
+// --checkout resolves its default store from that checkout ----
+
+#[test]
+fn refs_with_checkout_reads_the_store_of_that_checkout() {
+    let w = World::new();
+    let a = w.checkout("a", Some("https://github.com/ArcavenAE/a.git"));
+    let b = w.checkout("b", Some("https://github.com/ArcavenAE/b.git"));
+    let args = w.ingest_args("a", &a);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ingest = w.kos(&a, &refs);
+    assert_eq!(ingest.code, 0, "ingest into a's store: {}", ingest.stderr);
+
+    // From b, with --checkout a: a's store.
+    let read = w.kos(&b, &["facts", "refs", "--checkout", &s(&a), "Run()."]);
+    assert_eq!(read.code, 0, "refs --checkout a, run in b: {}", read.stderr);
+    assert!(
+        read.stdout.contains("main.go"),
+        "it reads a's store; stdout: {:?}",
+        read.stdout
+    );
+
+    // From b with no --checkout: b's store, which holds nothing.
+    let own = w.kos(&b, &["facts", "refs", "Run()."]);
+    assert_ne!(own.code, 0, "b has no store of its own");
+    assert!(
+        has_hint_naming_db(&own.stderr) || own.stderr.contains("no fact store"),
+        "{:?}",
+        own.stderr
+    );
+}
