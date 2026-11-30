@@ -35,7 +35,7 @@ In the trial, the graph arm saved tokens but took as many turns as grep, and its
 - `[P]` Every answer from every read verb, empty answers included, carries three statements from one closed vocabulary. A refusal carries none.
   - `built`: hypo3's statement of the commit and tree state.
   - coverage, per verb and per load: `full`, `partial`, `none` or `unrecorded`, computed from stored counts. A load with `prov/implements_count` of 0 states `none` for impls. A load built before the count existed, or whose kos commit is unknown, states `unrecorded`.
-  - known gaps: stable codes. The text for each code lives in kos, keyed by verb, indexer and indexer version. For Go impls, the codes come from the list in `docs/scip-ingest/indexing-recipe.md:48-60`.
+  - known gaps: stable codes. The text for each code lives in kos, keyed by verb, indexer and indexer version. For Go impls, the codes come from the list in `docs/scip-ingest/indexing-recipe.md:48-60`. Tracked shell files carry a stated-gap code (81dfr, section 4a), which the architect added after the vote from 81dfr's scope.
 - `[P]` What a load measured is stored on the load, as codes and counts: `prov/implements_count` (from 81dfr), the uncovered files, the filtered counts, the kos version and the kos commit. Gap text is never stored, because rewording it would end and restart every load's fact. The gap table is keyed on the kos version, not the commit.
 - `[P]` Where coverage is `none` or `partial`, the answer lists the uncovered and changed files as the re-check scope, capped and with the total. A `full` answer lists none. No answer carries a grep pattern: a pattern from kos reads as authoritative, and it can be wrong (a Rust impl split over lines). Round 4's optional arm C2 measures a pattern, and the question goes to director only if C2 shows a gain.
 - `[P]` No answer says "may", "possibly" or "check if unsure".
@@ -100,6 +100,7 @@ All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `carg
 - `a_full_answer_lists_no_recheck_scope`
 - `ingest_records_kos_version_and_filtered_counts`
 - `an_uncovered_file_is_listed_and_capped`
+- `a_tracked_shell_file_is_named_as_a_stated_gap` (added by the architect after the vote, with the shell code above)
 
 **T-outline.** Each fails today because there is no outline verb (`src/main.rs:285-446`).
 - `outline_lists_a_documents_symbols_nested_by_type`
