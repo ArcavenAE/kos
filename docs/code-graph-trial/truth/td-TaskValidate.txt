@@ -1,0 +1,8 @@
+internal/cli/task_test.go
+internal/cli/task.go
+internal/core/baseline_regression_test.go
+internal/core/doctor_task_data.go
+internal/core/task_categorization_test.go
+internal/core/task_status_extended_test.go
+internal/core/task_test.go
+internal/core/task.go

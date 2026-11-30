@@ -1,0 +1,13 @@
+internal/daemon/watchdog.go
+internal/runtime/adapter_test.go
+internal/runtime/adapter.go
+internal/runtime/codex_opencode_test.go
+internal/runtime/feature_matrix_test.go
+internal/runtime/goose_test.go
+internal/runtime/otel_silence_test.go
+internal/runtime/sessionid_test.go
+internal/runtime/simulator_test.go
+internal/runtime/stamp_test.go
+internal/session/manager.go
+internal/session/projection.go
+internal/usage/profiles_test.go

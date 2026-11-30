@@ -1,0 +1,10 @@
+internal/runtime/claude.go:24
+internal/runtime/codex.go:26
+internal/runtime/forestage.go:24
+internal/runtime/generic.go:12
+internal/runtime/goose.go:32
+internal/runtime/opencode.go:26
+internal/runtime/sandbox_test.go:11
+internal/runtime/sandbox_test.go:60
+internal/runtime/simulator.go:14
+internal/session/projection_test.go:379

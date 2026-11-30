@@ -1,0 +1,16 @@
+B	refs-DefaultShiftHandoffWindow	89530	3	11558
+A	refs-GetScheduleStatus	90544	3	11714
+B	impl-TokenFileCapable	89833	4	12108
+B	impl-StreamCapable	91160	5	13174
+A	impl-TokenFileCapable	89451	4	13497
+B	refs-GetScheduleStatus	91200	4	15010
+B	refs-ManagerCreate	89654	3	16530
+A	impl-StreamCapable	91572	6	18286
+B	refs-AdapterName	89878	5	18356
+A	refs-DefaultShiftHandoffWindow	89162	3	18845
+B	impl-Adapter	92702	6	20720
+A	refs-ManagerCreate	98598	5	21253
+A	impl-Driver	93251	6	21296
+A	impl-Adapter	99477	8	27548
+B	impl-Driver	93424	8	27577
+A	refs-AdapterName	103127	7	32888
