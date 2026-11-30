@@ -298,33 +298,64 @@ impl World {
             fs::create_dir_all(full.parent().unwrap()).unwrap();
             fs::write(full, text).unwrap();
         }
-        let git = |args: &[&str]| {
-            let status = Command::new("git")
-                .current_dir(&root)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
-                .args(args)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?} failed");
-        };
-        git(&["init", "-q"]);
-        git(&["add", "."]);
+        self.git(&root, &["init", "-q"]);
+        self.git(&root, &["add", "."]);
         root
     }
 
-    /// Write the index and the log, run the ingest, and return the result.
+    /// Commit what the checkout has staged, as the next commit of its history,
+    /// and return the new `HEAD`. The ingest refuses a `--commit` that is not
+    /// the checkout's `HEAD`, so every load commits first and passes the sha.
+    fn commit(&self, checkout: &Path, label: &str) -> String {
+        self.git(
+            checkout,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                &format!("fixture {label}"),
+            ],
+        );
+        self.git(checkout, &["rev-parse", "HEAD"])
+            .trim()
+            .to_string()
+    }
+
+    /// Run git in a fixture checkout with no user or system configuration, so
+    /// the fixture commits are never signed and never read the real identity.
+    fn git(&self, cwd: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .current_dir(cwd)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Commit the checkout, write the index and the log, run the ingest at
+    /// version `at` with the new `HEAD` as the commit, and return the result.
+    /// `label` names the fixture commit only.
     fn ingest(
         &self,
         repo: &str,
-        commit: &str,
+        label: &str,
         at: i64,
         idx: &Index,
         log: &str,
         checkout: &Path,
     ) -> Out {
-        self.ingest_with(repo, commit, at, idx, log, checkout, None)
+        self.ingest_with(repo, label, at, idx, log, checkout, None)
     }
 
     /// As `ingest`, and with `go_list` written to a file and passed as
@@ -333,24 +364,55 @@ impl World {
     fn ingest_with(
         &self,
         repo: &str,
-        commit: &str,
+        label: &str,
         at: i64,
         idx: &Index,
         log: &str,
         checkout: &Path,
         go_list: Option<&str>,
     ) -> Out {
-        let idx_path = self.dir.path().join(format!("{repo}-{at}.scip"));
+        let head = self.commit(checkout, label);
+        self.ingest_raw(
+            repo,
+            &head,
+            Some(at),
+            idx,
+            log,
+            checkout,
+            go_list,
+            &format!("{repo}-{at}"),
+        )
+    }
+
+    /// The ingest with every argument as given: the commit as written, no
+    /// `--at` when `at` is `None`, and files named `<stem>.scip` and `.log`.
+    #[allow(clippy::too_many_arguments)]
+    fn ingest_raw(
+        &self,
+        repo: &str,
+        commit: &str,
+        at: Option<i64>,
+        idx: &Index,
+        log: &str,
+        checkout: &Path,
+        go_list: Option<&str>,
+        stem: &str,
+    ) -> Out {
+        let idx_path = self.dir.path().join(format!("{stem}.scip"));
         scip::write_message_to_file(&idx_path, idx.clone()).unwrap();
-        let log_path = self.dir.path().join(format!("{repo}-{at}.log"));
+        let log_path = self.dir.path().join(format!("{stem}.log"));
         fs::write(&log_path, log).unwrap();
         let mut args = vec![
             "facts".to_string(),
             "ingest-scip".to_string(),
             "--db".to_string(),
             s(&self.db()),
-            "--at".to_string(),
-            at.to_string(),
+        ];
+        if let Some(at) = at {
+            args.push("--at".to_string());
+            args.push(at.to_string());
+        }
+        args.extend([
             "--repo".to_string(),
             repo.to_string(),
             "--commit".to_string(),
@@ -361,9 +423,9 @@ impl World {
             s(&log_path),
             "--checkout".to_string(),
             s(checkout),
-        ];
+        ]);
         if let Some(text) = go_list {
-            let path = self.dir.path().join(format!("{repo}-{at}.golist.json"));
+            let path = self.dir.path().join(format!("{stem}.golist.json"));
             fs::write(&path, text).unwrap();
             args.push("--golist".to_string());
             args.push(s(&path));
@@ -488,8 +550,8 @@ fn accepted(out: &Out) {
 
 fn refused(out: &Out, reason_word: &str) {
     assert!(
-        out.stderr.contains("GAP kos@c1:") && out.stderr.contains(reason_word),
-        "a refusal prints `GAP kos@c1: <reason>` naming {reason_word:?}; exit {}, stderr: {}",
+        out.stderr.contains("GAP kos@") && out.stderr.contains(reason_word),
+        "a refusal prints `GAP kos@<commit>: <reason>` naming {reason_word:?}; exit {}, stderr: {}",
         out.code,
         out.stderr
     );
@@ -833,7 +895,10 @@ fn every_code_row_resolves_to_a_complete_load_entity() {
         &co,
     ));
     let sha = [w.index_sha("kos", 1), w.index_sha("kos", 2)];
-    let commit = ["c1", "c2"];
+    let commit = [
+        w.git(&co, &["rev-parse", "HEAD~1"]).trim().to_string(),
+        w.git(&co, &["rev-parse", "HEAD"]).trim().to_string(),
+    ];
 
     let rows: Vec<Value> = w
         .export(&w.db())
@@ -863,7 +928,7 @@ fn every_code_row_resolves_to_a_complete_load_entity() {
         };
         let i = usize::try_from(n - 1).unwrap();
         assert_eq!(get("prov/repo"), "kos");
-        assert_eq!(get("prov/commit"), commit[i]);
+        assert_eq!(get("prov/commit"), commit[i].as_str());
         assert_eq!(get("prov/indexer"), "rust-analyzer");
         assert_eq!(get("prov/indexer_version"), "1.97.1");
         assert_eq!(get("prov/index_sha256"), sha[i]);
@@ -1317,7 +1382,7 @@ fn refusal_loads_nothing() {
         &co,
     );
     assert!(
-        out.stderr.contains("GAP kos@c2:"),
+        out.stderr.contains("GAP kos@"),
         "the refusal is a GAP; stderr: {}",
         out.stderr
     );
@@ -1823,7 +1888,7 @@ fn a_member_glob_other_than_a_trailing_slash_star_is_refused_by_name() {
         "an unsupported member pattern is refused, not skipped"
     );
     assert!(
-        out.stderr.contains("GAP kos@c1:")
+        out.stderr.contains("GAP kos@")
             && out.stderr.contains("crates/x-*")
             && out.stderr.contains("not supported"),
         "the refusal names the pattern and says it is not supported; stderr: {}",
@@ -2163,4 +2228,123 @@ fn a_failed_write_keeps_the_old_facts_and_the_old_positions() {
     assert_ne!(out.code, 0, "the forced failure surfaces: {}", out.stdout);
     assert_eq!(w.positions(), positions, "no position changed");
     assert_eq!(w.export(&w.db()), facts, "and no fact");
+}
+
+// -------------------------------------------------------------------- T-ingest
+
+/// The commit an ingest names must be the checkout's `HEAD`, and the tracked
+/// files must match it: the facts a load records are the commit's, or no load.
+
+#[test]
+fn ingest_refuses_commit_not_checkout_head() {
+    let w = World::new();
+    let co = w.rust_checkout("kos", &[]);
+    let earlier = w.commit(&co, "one");
+    let head = w.commit(&co, "two");
+    let out = w.ingest_raw(
+        "kos",
+        &earlier,
+        Some(1),
+        &rust_index("kos", "0.1.0", true, true),
+        HEALTHY_RUST_LOG,
+        &co,
+        None,
+        "kos-1",
+    );
+    assert_ne!(out.code, 0, "a commit that is not HEAD is refused");
+    assert!(
+        out.stderr.contains(&earlier) && out.stderr.contains(&head) && out.stderr.contains("HEAD"),
+        "the refusal names the commit given and the HEAD; stderr: {}",
+        out.stderr
+    );
+    assert!(!w.db().exists(), "a refused ingest creates no store");
+}
+
+#[test]
+fn ingest_refuses_a_checkout_whose_tracked_files_differ_from_head() {
+    let w = World::new();
+    let co = w.rust_checkout("kos", &[]);
+    let head = w.commit(&co, "one");
+    fs::write(co.join("src/a.rs"), "pub struct Changed;\n").unwrap();
+    let out = w.ingest_raw(
+        "kos",
+        &head,
+        Some(1),
+        &rust_index("kos", "0.1.0", true, true),
+        HEALTHY_RUST_LOG,
+        &co,
+        None,
+        "kos-1",
+    );
+    assert_ne!(
+        out.code, 0,
+        "a tracked file that differs from HEAD is refused"
+    );
+    assert!(
+        out.stderr.contains("src/a.rs") && out.stderr.contains("differ"),
+        "the refusal names the file and says it differs; stderr: {}",
+        out.stderr
+    );
+    assert!(!w.db().exists(), "a refused ingest creates no store");
+}
+
+#[test]
+fn without_at_the_ingest_loads_at_latest_plus_one() {
+    let w = World::new();
+    let co = w.rust_checkout("kos", &[]);
+    let idx = rust_index("kos", "0.1.0", true, true);
+    let mut heads = Vec::new();
+    for n in 1..=2 {
+        let head = w.commit(&co, &format!("load {n}"));
+        let out = w.ingest_raw(
+            "kos",
+            &head,
+            None,
+            &idx,
+            HEALTHY_RUST_LOG,
+            &co,
+            None,
+            &format!("kos-{n}"),
+        );
+        accepted(&out);
+        assert!(
+            out.stdout.contains(&format!("at version {n}")),
+            "load {n} says the version it chose; stdout: {}",
+            out.stdout
+        );
+        heads.push(head);
+    }
+    for (i, head) in heads.iter().enumerate() {
+        let at = i64::try_from(i).unwrap() + 1;
+        let load = w.entity_at(&format!("load/kos@{at}"), at);
+        assert!(
+            load.contains(&("prov/commit".to_string(), head.clone())),
+            "load/kos@{at} records its own commit; has {load:?}"
+        );
+    }
+}
+
+#[test]
+fn a_second_load_at_an_existing_version_is_refused() {
+    let w = World::new();
+    let co = w.rust_checkout("kos", &[]);
+    let idx = rust_index("kos", "0.1.0", true, true);
+    accepted(&w.ingest("kos", "one", 1, &idx, HEALTHY_RUST_LOG, &co));
+    let first = w.git(&co, &["rev-parse", "HEAD"]).trim().to_string();
+    let before = w.export(&w.db());
+    let out = w.ingest("kos", "two", 1, &idx, HEALTHY_RUST_LOG, &co);
+    assert_ne!(out.code, 0, "a second load at version 1 is refused");
+    assert!(
+        out.stderr.contains("already holds a load"),
+        "the refusal says the version holds a load; stderr: {}",
+        out.stderr
+    );
+    assert_eq!(w.export(&w.db()), before, "the store is unchanged");
+    let load = w.entity_at("load/kos@1", 1);
+    let commits: Vec<&String> = load
+        .iter()
+        .filter(|(a, _)| a == "prov/commit")
+        .map(|(_, v)| v)
+        .collect();
+    assert_eq!(commits, [&first], "version 1 keeps its one commit");
 }

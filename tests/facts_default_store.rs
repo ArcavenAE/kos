@@ -89,18 +89,35 @@ impl World {
         self.kos_with_home(&self.home(), cwd, args)
     }
 
-    fn git(&self, cwd: &Path, args: &[&str]) {
-        let status = Command::new("git")
+    fn git(&self, cwd: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
             .current_dir(cwd)
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
             .args(args)
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success(), "git {args:?} failed");
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Commit what the checkout has staged and return the new `HEAD`: the
+    /// ingest refuses a `--commit` that is not the checkout's `HEAD`.
+    fn commit(&self, checkout: &Path) -> String {
+        self.git(
+            checkout,
+            &["commit", "-q", "--allow-empty", "-m", "fixture"],
+        );
+        self.git(checkout, &["rev-parse", "HEAD"])
+            .trim()
+            .to_string()
     }
 
     /// A git checkout named `name` with a Go module's two files tracked, and
@@ -132,6 +149,7 @@ impl World {
         scip::write_message_to_file(&idx_path, go_index()).unwrap();
         let log_path = self.dir.path().join(format!("{repo}.log"));
         fs::write(&log_path, "scip-go 0.2.7\nexit: 0\n").unwrap();
+        let head = self.commit(checkout);
         [
             "facts",
             "ingest-scip",
@@ -140,7 +158,7 @@ impl World {
             "--repo",
             repo,
             "--commit",
-            "c1",
+            &head,
             "--index",
             &s(&idx_path),
             "--log",
