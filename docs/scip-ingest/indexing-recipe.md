@@ -41,8 +41,9 @@ The type check stays Go's own; the extra runs only change which build of a
 dependency it sees. The ingest's `filtered:` counts include every run, so the
 local symbol counts are larger than one run's.
 
-scip-go v0.2.10 or later is needed: with v0.2.7 the extra runs also add method
-references under a second spelling of the interface method's symbol.
+Use v0.2.10 or later. On one repo with v0.2.7, the per-package runs added
+method references under a second spelling of the interface method's symbol;
+with v0.2.10 they added none.
 
 ### What `kos facts impls` still does not return for Go
 
