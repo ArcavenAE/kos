@@ -327,9 +327,10 @@ pub fn refs(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
     with_hint(super::refs::run(args, checkout))
 }
 
-/// The occurrences a walk reads before it stops: a placeholder until a
-/// measured load sets it (aae-orc-h0s3l).
-pub const WORK_CAP: u64 = 20_000;
+/// The occurrences a walk reads before it stops, unless `--work` says
+/// otherwise. Set from a measured load by the rule in section 3 of
+/// `docs/design/code-graph-read-surface.md` (aae-orc-h0s3l).
+pub const WORK_CAP: u64 = 40_000;
 
 /// What a walk verb was given besides what every read takes.
 pub struct WalkArgs<'a> {

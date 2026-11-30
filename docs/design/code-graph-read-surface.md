@@ -108,7 +108,15 @@ for what it covers, says what it does not cover, and needs no follow-up read.
   200. `--work` caps the occurrences read, definitions included. The trailer
   names every limit that fired (depth, rows, work, positions) and says
   `complete` only when none did. Callees uses an index on the enclosing column,
-  which a store gains at its next load; until then it scans the table.
+  which a store gains at its next load; until then it scans the table and says
+  so in a note.
+- `[P]` The work cap, as the architect's proposal, revised after the measured
+  load; not a party vote: "The work cap is the smallest round number at which no
+  walk on the measured load is cut, provided the slowest walk at that cap stays
+  under 2 seconds. If it does not, the cap is the largest round number under
+  which every walk answers within 2 seconds." On marvel at `cd536da1` the
+  largest walk reads 38,233 occurrences and the slowest takes 0.50 s, so the cap
+  is 40,000. The value is set by the rule once; no test or CI check asserts it.
 - `[P]` Dispatch: an index that writes method-level implements relationships
   (scip-go does, and names an interface method as a term, `Iface#Method.`) lets
   `callers T#M().` also list the users of each interface method it implements,
