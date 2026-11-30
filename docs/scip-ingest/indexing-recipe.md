@@ -43,7 +43,12 @@ local symbol counts are larger than one run's.
 
 Use v0.2.10 or later. On one repo with v0.2.7, the per-package runs added
 method references under a second spelling of the interface method's symbol;
-with v0.2.10 they added none.
+with v0.2.10 they added none. The script reads `scip-go --version` and refuses,
+with exit 2 and before writing anything, a version older than v0.2.10 or output
+that is not a bare `<major>.<minor>.<patch>`, so a pre-release or development
+build is refused too. `tests/fixtures/go-impls/check-indexer-version.sh` checks
+those cases with a stand-in indexer; it needs go, and `cargo test` and CI do not
+run it.
 
 ### What `kos facts impls` still does not return for Go
 
