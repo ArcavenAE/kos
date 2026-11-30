@@ -72,11 +72,13 @@ Seven flat tickets, with no parent. aae-orc-81dfr keeps its id for Go below the 
 | Ticket | Scope | Depends on |
 |---|---|---|
 | aae-orc-81dfr | section 2 | hypo3 T-ingest (same file), hypo3 T-build (script test) |
-| T-coverage-count (new) | section 5 | hypo3 T-ingest (same function) |
-| T-rs-check (new) | section 3, the CI job and golden fixture (director: build now) | |
-| T-rs-impls (new) | section 3, the source | T-rs-check |
-| T-py-ingest (new) | section 4, health and binding | hypo3 T-store (origin), hypo3 T-ingest; unbuilt until R-py |
-| T-py-fetch (new) | section 4, the fetch | T-py-ingest, hypo3 T-build; unbuilt until R-py |
+| T-coverage-count (aae-orc-f6coi) | section 5 | hypo3 T-ingest (same function) |
+| T-rs-check (aae-orc-sgnm6) | section 3, the CI job and golden fixture (director: build now) | |
+| T-rs-impls (aae-orc-fpuaa) | section 3, the source | T-rs-check |
+| T-py-ingest (aae-orc-sxaa9) | section 4, health and binding | hypo3 T-store (origin), hypo3 T-ingest; unbuilt until R-py |
+| T-py-fetch (aae-orc-uk5jn) | section 4, the fetch | T-py-ingest, hypo3 T-build; unbuilt until R-py |
+
+The new tickets were filed flat in bd on 2026-11-30, with their edges; the ids are in the table.
 
 Three can be PRs now: aae-orc-81dfr, T-coverage-count and T-rs-check. T-rs-impls waits on evidence, and T-py-ingest and T-py-fetch wait on rulings. aae-orc-d4p4h depends on T-coverage-count.
 
