@@ -17,7 +17,7 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 - A load carries one `prov/indexer` (`scip_ingest.rs:344-345`), and it ends every earlier `code/` fact under its repo name (`:356-369`). Two repo names such as `kos.go` and `kos.rust` do not end each other's facts, because the match requires a `:` after the name (`:358-361`).
 - A load rewrites the version of its own packages to `.` (`scip_ingest.rs:179-223`). A reference from one module to a sibling module joins the sibling's definition only when both are in one load.
 - The ingest refuses any indexer other than rust-analyzer and scip-go (`scip_ingest.rs:731-734`), and reads only `is_implementation` relationships (`:264`, `:294`). It drops relationships on local symbols (`:294-298`).
-- The synthetic Rust fixture writes the implementation relationship itself (`tests/scip_ingest.rs:180-185`), so the suite cannot show what rust-analyzer writes. The report of 0 relationships from rust-analyzer 1.99.1 (corporate team) is unverified. kinu's rust-analyzer shim fails with `error: infinite recursion detected`. usher has 37 `impl ... for` lines, so a count of 0 in a usher load would be meaningful.
+- The synthetic Rust fixture writes the implementation relationship itself (`tests/scip_ingest.rs:180-185`), so the suite cannot show what rust-analyzer writes. The count of 0 implementation relationships in the usher index from rust-analyzer 1.99.1 was measured on another host by the corporate team. It is cited here as reported, and director ruled that no seat re-measures it (2026-11-30). usher has 37 `impl ... for` lines, so the 0 is meaningful. kinu's rust-analyzer shim fails with `error: infinite recursion detected`, which is recorded with no fix now.
 - `prov/commit` and `prov/repo` are copied from flags (`scip_ingest.rs:342-343`). `prov/index_sha256` is the digest of the bytes read and is checked against nothing.
 - No fleet checkout tracks a `pyproject.toml` or `setup.py`.
 
@@ -33,10 +33,8 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 
 ## 3. Rust implementers
 
-- `[P]` The claim is settled before a source is chosen. Until then an answer states what its load measured: the implements count recorded in section 5, never the unverified cause.
-- `[P]` The check, in order. Neither step runs an indexer on a fleet host.
-  1. On the corporate host, against its existing usher store, count `code/implements` and read the load's `prov/indexer_version` beside the count. This counts what kos kept, so a 0 does not yet show what rust-analyzer wrote.
-  2. A manual-dispatch CI job in kos, on ubuntu with rust-analyzer and rust-src at 1.99.1 and at stable, indexes a two-file trait fixture. It counts all relationships in the raw index against the `is_implementation` ones, and saves the index bytes as a golden fixture. Only this step separates "rust-analyzer writes none" from "kos drops them". The same job also runs `tests/fixtures/go-impls/check.sh`, which no CI runs today.
+- `[P]` The count of 0 is taken as measured. What is not known is its cause: rust-analyzer writes no implementation relationship, or kos drops the ones it writes (kos keeps only `is_implementation` and drops local symbols, `scip_ingest.rs:264`, `:294-298`). The cause decides the source, so it is found before a source is chosen. Until then an answer states what its load measured, the implements count recorded in section 5, never a cause.
+- `[P]` The cause check runs no indexer on a fleet host. A manual-dispatch CI job in kos, on ubuntu with rust-analyzer and rust-src at 1.99.1 and at stable, indexes a two-file trait fixture. It counts all relationships in the raw index against the `is_implementation` ones, and saves the index bytes as a golden fixture. It separates "rust-analyzer writes none" from "kos drops them". The same job also runs `tests/fixtures/go-impls/check.sh`, which no CI runs today.
 - `[P]` Source order after the check:
   1. the ingest reads whatever relationship rust-analyzer does write;
   2. otherwise, derive implementers from trait-impl symbols;
@@ -74,7 +72,7 @@ Seven flat tickets, with no parent. aae-orc-81dfr keeps its id for Go below the 
 |---|---|---|
 | aae-orc-81dfr | section 2 | hypo3 T-ingest (same file), hypo3 T-build (script test) |
 | T-coverage-count (new) | section 5 | hypo3 T-ingest (same function) |
-| T-rs-check (new) | section 3, the CI job and golden fixture; step 1 is a run on corporate (R-rs-host) | |
+| T-rs-check (new) | section 3, the CI job and golden fixture | |
 | T-rs-impls (new) | section 3, the source | T-rs-check |
 | T-py-ingest (new) | section 4, health and binding | hypo3 T-store (origin), hypo3 T-ingest; ruling R-py |
 | T-py-fetch (new) | section 4, the fetch | T-py-ingest, hypo3 T-build; ruling R-cosign |
@@ -139,7 +137,6 @@ Each recommendation is valid until 2026-12-14; the architect re-checks it then.
 
 - **R-py, which repository needs Python indexing.** Recommended: name one before T-py-ingest is built. Until then, design only.
 - **R-cosign, cosign on fleet hosts.** May cosign be installed on fleet hosts, and how is its trusted root kept current offline? Installing it is the operator's act. Recommended: ask with R-py, since only Python needs it.
-- **R-rs-host, who runs the read check on the corporate host.** Recommended: the corporate team's seat that reported the claim.
 - **R-rs-grade, derived implementers.** Do derived implementers share `code/implements` under grade `compiler`? Recommended: decide after T-rs-check.
 - **R5** was ruled by director on 2026-11-30: shell is a stated gap now (#237 section 9).
 - Reported, not ruled here: kinu's toolchain 1.100.0 has no rust-src, and its rust-analyzer shim loops. Both are host matters for the operator.
