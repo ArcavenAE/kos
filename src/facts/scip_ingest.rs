@@ -32,9 +32,11 @@
 //!   has its interval ended. It is stale, not graveyard: no `code/` fact has a
 //!   confidence tier, and the source grade is `compiler` for all of them except
 //!   the implementers derived from rust-analyzer trait-impl symbols (rust-analyzer
-//!   writes no relationship). A load that derived any also carries a seventh
-//!   value, `prov/grade_implements` = `derived-from-symbols`, which grades
-//!   every `code/implements` fact of that load; `prov/grade` stays `compiler`.
+//!   writes no relationship). A load that derived any also asserts the entity
+//!   `load/<repo>@<at>/implements`, with the same provenance values, `prov/grade`
+//!   = `derived-from-symbols` and `prov/attribute` = `code/implements`, which
+//!   grades every `code/implements` fact of that load. The compiler load keeps
+//!   its six values.
 //! - A load asserts and ends only its own repo's facts, so one store holds
 //!   several repos. A store holds one repo per package: `code/implements`
 //!   facts belong to the repo that defines their subject symbol's package, so
@@ -135,15 +137,16 @@ pub struct Report {
     /// Position rows this repo held that the index no longer does.
     pub positions_removed: usize,
     /// Distinct `code/implements` facts derived from rust-analyzer trait-impl
-    /// symbols, which carry the lower grade `prov/grade_implements`.
+    /// symbols, which sit on their own load entity at the lower grade.
     pub derived_implements: usize,
-    /// Trait-impl symbols that named no single own type and trait, so no fact
-    /// was derived from them.
+    /// Distinct trait-impl headers (`impl#[Type][Trait]`) that named no single
+    /// own type and trait, so no fact was derived from them. An inherent impl
+    /// has no trait and is not counted.
     pub unresolved_impls: usize,
 }
 
-/// The value of `prov/grade_implements` on a load that derived implementers
-/// from trait-impl symbols: below `compiler`, because the symbol names the
+/// The `prov/grade` of the load entity that holds derived implementers: below
+/// `compiler`, because the symbol names the
 /// implementer and the trait by their last path segment and the match back to
 /// a definition is made by that name.
 const DERIVED_GRADE: &str = "derived-from-symbols";
@@ -368,13 +371,14 @@ fn type_name(descriptors: &str) -> Option<(&str, &str)> {
     is_identifier(name).then_some((name, prefix))
 }
 
-/// The implementer and the trait of a trait-impl symbol's descriptors, as
-/// rust-analyzer writes them: `circle/impl#[Circle][Shape]area().`.
+/// The two bracketed names of a trait-impl symbol's descriptors, as
+/// rust-analyzer writes them: `circle/impl#[Circle][Shape]area().` gives
+/// `("Circle", "Shape")`. An inherent impl has one bracket, so it gives `None`.
 fn impl_header(descriptors: &str) -> Option<(&str, &str)> {
     let rest = &descriptors[descriptors.find("impl#[")? + "impl#[".len()..];
-    let (implementer, rest) = rest.split_once("][")?;
-    let (the_trait, _) = rest.split_once(']')?;
-    (is_identifier(implementer) && is_identifier(the_trait)).then_some((implementer, the_trait))
+    let (implementer, rest) = rest.split_once(']')?;
+    let (the_trait, _) = rest.strip_prefix('[')?.split_once(']')?;
+    Some((implementer, the_trait))
 }
 
 /// `code/implements` facts for the trait impls of the repo's own packages, read
@@ -409,15 +413,12 @@ fn derived_implements(index: &Index, own: &BTreeSet<(String, String)>) -> (BTree
         }
     }
     let mut facts = BTreeSet::new();
-    let mut unresolved = BTreeSet::new();
+    let mut unresolved: BTreeSet<(&str, &str, &str, &str)> = BTreeSet::new();
     for symbol in &symbols {
         let Some(parts) = split_symbol(symbol) else {
             continue;
         };
         let Some((implementer, the_trait)) = impl_header(parts.descriptors) else {
-            if parts.descriptors.contains("impl#[") {
-                unresolved.insert(*symbol);
-            }
             continue;
         };
         let find = |name: &str| match types.get(&(parts.manager, parts.package, name)) {
@@ -433,7 +434,7 @@ fn derived_implements(index: &Index, own: &BTreeSet<(String, String)>) -> (BTree
                 ));
             }
             _ => {
-                unresolved.insert(*symbol);
+                unresolved.insert((parts.manager, parts.package, implementer, the_trait));
             }
         }
     }
@@ -465,21 +466,28 @@ fn load_facts(
     sha256: &str,
     derived: bool,
 ) -> Vec<Fact> {
-    let entity = format!("load/{}@{}", request.repo, version.get());
     let tool = &index.metadata.tool_info;
-    let grade_implements = derived.then_some(("prov/grade_implements", DERIVED_GRADE));
-    [
-        ("prov/repo", request.repo),
-        ("prov/commit", request.commit),
-        ("prov/indexer", tool.name.as_str()),
-        ("prov/indexer_version", tool.version.as_str()),
-        ("prov/index_sha256", sha256),
-        ("prov/grade", "compiler"),
-    ]
-    .into_iter()
-    .chain(grade_implements)
-    .map(|(attribute, value)| Fact::new(&entity, attribute, value))
-    .collect()
+    let load = format!("load/{}@{}", request.repo, version.get());
+    let values = |entity: &str, grade: &'static str| {
+        [
+            ("prov/repo", request.repo),
+            ("prov/commit", request.commit),
+            ("prov/indexer", tool.name.as_str()),
+            ("prov/indexer_version", tool.version.as_str()),
+            ("prov/index_sha256", sha256),
+            ("prov/grade", grade),
+        ]
+        .into_iter()
+        .map(|(attribute, value)| Fact::new(entity, attribute, value))
+        .collect::<Vec<Fact>>()
+    };
+    let mut facts = values(&load, "compiler");
+    if derived {
+        let entity = format!("{load}/implements");
+        facts.extend(values(&entity, DERIVED_GRADE));
+        facts.push(Fact::new(&entity, "prov/attribute", "code/implements"));
+    }
+    facts
 }
 
 /// Whether `fact` belongs to `repo`: its documents and dependencies by name,

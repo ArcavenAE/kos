@@ -139,6 +139,10 @@ pub fn ingest_scip(args: &IngestScip<'_>) -> Result<()> {
         "positions: written={} removed={}",
         report.positions_written, report.positions_removed
     );
+    println!(
+        "implements: derived={} unresolved={}",
+        report.derived_implements, report.unresolved_impls
+    );
     Ok(())
 }
 
