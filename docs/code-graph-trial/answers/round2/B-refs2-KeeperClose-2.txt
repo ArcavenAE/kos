@@ -1,0 +1,7 @@
+internal/daemon/daemon.go
+internal/daemon/shutdown_views_test.go
+internal/team/view_spawn_test.go
+internal/view/keeper.go
+internal/view/keeper_build_close_test.go
+internal/view/keeper_close_test.go
+internal/view/keeper_refresh_close_test.go

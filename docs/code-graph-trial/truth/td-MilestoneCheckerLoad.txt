@@ -1,0 +1,4 @@
+internal/core/milestones_test.go
+internal/core/milestones.go
+internal/tui/insights_view_test.go
+internal/tui/main_model.go

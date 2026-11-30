@@ -1,0 +1,3 @@
+internal/daemon/daemon.go
+internal/events/events.go
+internal/events/watch_test.go
