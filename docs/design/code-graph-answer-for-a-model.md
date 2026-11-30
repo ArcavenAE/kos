@@ -49,7 +49,7 @@ In the trial, the graph arm saved tokens but took as many turns as grep, and its
 
 ## 5. The acceptance measurement (a diagnostic, not a gate)
 
-Whether the statement stops the grep check is this ticket's claim. The trial kit cannot test it as it stands, because every round used one fixed commit (`docs/code-graph-trial/README.md:24-28`). Round 4 is designed to test it, and runs only on director's go (R-m4).
+Whether the statement stops the grep check is this ticket's claim. The trial kit cannot test it as it stands, because every round used one fixed commit (`docs/code-graph-trial/README.md:24-28`). Round 4 is designed to test it; director ruled that the corporate trial team runs it after d4p4h merges (R-m4).
 
 - Store at marvel `cd536da` (C0), the trial's commit. The checkout is C0 plus a fixed patch committed in a scratch clone (C1). The patch changes which files reference 3 of the 6 round-2 methods; the other 3 are controls. The round is void unless the gopls keys at C0 and C1 differ on exactly those 3.
 - Arms, 3 runs per question:
@@ -62,7 +62,7 @@ Whether the statement stops the grep check is this ticket's claim. The trial kit
   - F2: C spends as many working tokens as A, or more, on the moved questions.
   - F3: on the controls, C costs more than 1.5 times round 2's graph arm, which would mean the statement triggers needless checking.
   - F4: B is as correct as C on the moved questions, which would mean the statement adds nothing.
-- The cost, about 5.0M tokens, is an estimate and not checked. If R-m4 declines it, the finding records the claim as unmeasured, not as shown.
+- The cost, about 5.0M tokens, is an estimate and not checked; the corporate team sizes it. Until the round runs, the claim is recorded as unmeasured, not as shown.
 - The transcripts also settle whether a harness shows stderr first when it captures the two streams apart.
 
 ## 6. Tickets, edges and red tests
@@ -123,13 +123,18 @@ All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `carg
 - the signature tests reach T-rs-check's fill rates;
 - the line-number test reaches l00v9.
 
-## 7. Rulings needed (director)
+## 7. Rulings (director, 2026-11-30, 01M8NE1VK5)
 
-Each recommendation is valid until 2026-12-14; the architect re-checks it then.
+Director accepted the plan and its build order, and the move from the JSON trailer to a header.
 
-- **R-m4, the round 4 spend (with director, 2026-11-30).** Whether to spend about 5.0M tokens (an estimate) on the round. Recommended: run it after d4p4h merges, with arms A, B and C only, and add D and C2 only if B and C differ.
-- **R4** (MCP timing) stays open; nothing here designs the MCP payload.
+- **R-m4, the round 4 spend. Ruled: not now.** After d4p4h merges, the measurement goes to the corporate trial team, which holds a reviewed harness and scorer, and is sized then. The falsifiers in section 5 stay here so that they exist before any run.
+- **R4** (MCP timing) stays open with the operator; nothing here designs the MCP payload.
 - **R-hint** goes back to director only if arm C2 shows a gain.
+
+Tickets that may turn out to be clauses of another PR, flagged at director's request (each closes into that PR if so):
+- T-outline-lines is one field on outline rows once positions exist, and may be a clause of aae-orc-l00v9's PR or of a T-outline follow-up.
+- The fill-rate step for T-outline-sig is already a clause of 81dfr's T-rs-check job, not a ticket.
+- The two `load_facts` tests here (kos version, filtered counts) and 81dfr's T-coverage-count both add load values in one function. They may land as one PR.
 
 ## 8. Dissent
 
