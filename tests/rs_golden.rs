@@ -162,3 +162,29 @@ fn the_golden_rust_index_records_its_indexer_name_and_version() {
         );
     }
 }
+
+/// `kos facts ingest-scip` refuses a rust-analyzer index that names no symbol
+/// from `std`, since that is how a sysroot that did not load shows. The
+/// golden indexes must pass that check, so each names one.
+#[test]
+fn the_golden_rust_indexes_name_a_symbol_from_std() {
+    for scip_file in golden_indexes() {
+        let name = scip_file
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let index = Index::parse_from_bytes(&fs::read(&scip_file).unwrap())
+            .unwrap_or_else(|e| panic!("{name} is not a SCIP index: {e}"));
+        // A SCIP symbol reads `<scheme> <manager> <package> <version> <descriptors>`.
+        let in_std = |symbol: &str| symbol.split(' ').nth(2) == Some("std");
+        let named = index.documents.iter().any(|d| {
+            d.occurrences.iter().any(|o| in_std(&o.symbol))
+                || d.symbols.iter().any(|s| in_std(&s.symbol))
+        });
+        assert!(
+            named,
+            "{name}: the index names no symbol from std, so kos facts ingest-scip refuses it"
+        );
+    }
+}
