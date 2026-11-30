@@ -62,6 +62,7 @@ pub mod cli;
 mod exchange;
 mod read;
 pub mod scip_ingest;
+pub mod store_path;
 mod traverse;
 
 pub use exchange::Harvest;
