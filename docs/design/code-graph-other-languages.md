@@ -56,6 +56,11 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 - `[P]` cosign sits behind a Verifier trait, with a fake in tests, after the shape of sideshow's release check (not its code). Two more `prov/` values record the bundle's sha256 and the signer identity.
 - `[P]` Fetched files land under `<cache>/kos/facts/<key>/fetched/<commit>/<run-id>/`, only from the repository that origin names, so a fork never fetches upstream's. The fetch itself is not trusted: the run id in the path is a label, and the binding reads the commit from the signature.
 
+## 4a. Shell
+
+- `[P]` Shell has no SCIP indexer, so for now it is a stated gap, as #237 recommends under R5. An answer names tracked shell files as not covered, with a gap code in aae-orc-d4p4h's completeness statement. A syntactic fact source at a lower grade stays ruling R5.
+- This section was added by the architect after the vote, from the ticket's own scope (it names shell). The party voted no shell item, because the brief did not raise one. It adds no ticket of its own: the gap code is d4p4h's.
+
 ## 5. What each load records about its coverage
 
 - `[P]` Every load records `prov/implements_count`: the live `code/implements` facts for the repo after the load, never `report.added` (`scip_ingest.rs:816`), which counts only new facts and would read 0 on an unchanged refresh.
