@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use protobuf::Message;
 use scip::types::Index;
@@ -185,6 +186,134 @@ fn the_golden_rust_indexes_name_a_symbol_from_std() {
         assert!(
             named,
             "{name}: the index names no symbol from std, so kos facts ingest-scip refuses it"
+        );
+    }
+}
+
+// ------------------------------------------------------------------ T-rs-impls
+
+/// The fixture crate as a git checkout, so the ingest can check `HEAD` and the
+/// tracked sources against the index. Returns the checkout and its `HEAD`.
+fn fixture_checkout(root: &Path) -> (PathBuf, String) {
+    let checkout = root.join("checkout");
+    for file in ["Cargo.toml", "src/lib.rs", "src/circle.rs"] {
+        let to = checkout.join(file);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(fixture_dir().join(file), to).unwrap();
+    }
+    let git = |args: &[&str]| -> String {
+        let out = Command::new("git")
+            .current_dir(&checkout)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "fixture"]);
+    let head = git(&["rev-parse", "HEAD"]).trim().to_string();
+    (checkout, head)
+}
+
+fn kos(args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_kos"))
+        .args(args)
+        .env_remove("KOS_WORKSPACE")
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn ingest_reads_implements_from_a_real_rust_analyzer_index() {
+    for scip_file in golden_indexes() {
+        let name = scip_file
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let dir = tempfile::tempdir().unwrap();
+        let (checkout, head) = fixture_checkout(dir.path());
+        let db = dir.path().join("facts.db");
+        let log = dir.path().join("index.log");
+        fs::write(&log, "rust-analyzer\nindexed 2 files\n").unwrap();
+        let p = |path: &Path| path.to_str().unwrap().to_string();
+
+        let (code, _, err) = kos(&[
+            "facts",
+            "ingest-scip",
+            "--db",
+            &p(&db),
+            "--repo",
+            "rust-impls",
+            "--commit",
+            &head,
+            "--index",
+            &p(&scip_file),
+            "--log",
+            &p(&log),
+            "--checkout",
+            &p(&checkout),
+        ]);
+        assert_eq!(code, 0, "{name}: the ingest was refused: {err}");
+
+        // The index carries no relationship, so the implementer comes from the
+        // trait-impl symbol `circle/impl#[Circle][Shape]area().`.
+        let (code, out, err) = kos(&["facts", "impls", "--db", &p(&db), "Shape#"]);
+        assert_eq!(code, 0, "{name}: facts impls failed: {err}");
+        assert!(
+            out.lines().any(|l| l.ends_with("circle/Circle#")),
+            "{name}: Shape# should list Circle# as an implementer; got {out:?}"
+        );
+
+        // The derived facts are not compiler grade, and the load says so.
+        let (code, out, err) = kos(&[
+            "facts",
+            "as-of",
+            "--db",
+            &p(&db),
+            "--at",
+            "1",
+            "--entity",
+            "load/rust-impls@1",
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{name}: as-of failed: {err}");
+        let load: Vec<(String, String)> = out
+            .lines()
+            .map(|l| {
+                let v: Value = serde_json::from_str(l).unwrap();
+                (
+                    v["a"].as_str().unwrap().to_string(),
+                    v["v"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let get = |key: &str| load.iter().find(|(a, _)| a == key).map(|(_, v)| v.as_str());
+        assert_eq!(
+            get("prov/grade_implements"),
+            Some("derived-from-symbols"),
+            "{name}: the load must carry the lower grade for implements; got {load:?}"
+        );
+        assert_ne!(
+            get("prov/grade_implements"),
+            Some("compiler"),
+            "{name}: derived implementers must not read as compiler grade"
         );
     }
 }
