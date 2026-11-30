@@ -2349,3 +2349,36 @@ fn a_second_load_at_an_existing_version_is_refused() {
         .collect();
     assert_eq!(commits, [&first], "version 1 keeps its one commit");
 }
+
+// ------------------------------------------------------- derived implementers
+
+#[test]
+fn impl_counters_count_trait_headers_and_leave_inherent_impls_out() {
+    let own = |d: &str| rs("x", "0.1.0", d);
+    let a = doc("src/a.rs")
+        .def(&own("circle/Circle#"))
+        .def(&own("Shape#"))
+        // A trait impl of an own trait: one derived fact.
+        .def(&own("circle/impl#[Circle][Shape]area()."))
+        // An inherent impl has one bracket and is no trait impl.
+        .def(&own("circle/impl#[Circle]new()."))
+        // A trait of another package: unresolved. Two symbols of one header
+        // count once.
+        .def(&own("circle/impl#[Circle][Display]fmt()."))
+        .def(&own("circle/impl#[Circle][Display]write()."));
+    let (facts, report) =
+        kos::facts::scip_ingest::facts_from_index("x", &index("rust-analyzer", "1.97.1", vec![a]));
+    assert!(
+        facts.contains(&Fact::new(
+            "rust-analyzer cargo x . circle/Circle#",
+            "code/implements",
+            "rust-analyzer cargo x . Shape#"
+        )),
+        "the own trait impl derives a fact; got {facts:?}"
+    );
+    assert_eq!(report.derived_implements, 1, "derived facts: {report:?}");
+    assert_eq!(
+        report.unresolved_impls, 1,
+        "one foreign trait header, and no inherent impl: {report:?}"
+    );
+}
