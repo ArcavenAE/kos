@@ -219,8 +219,8 @@ fn go_index() -> Index {
 
 #[test]
 fn without_db_reads_and_ingests_use_the_default_store_for_the_remote() {
-    // Inverts tests/facts_cli.rs:411-417 on purpose: a read with no --db used
-    // to exit 2 ("there is no default location"); now it reads the store that
+    // Inverts the --db-is-required case in tests/facts_cli.rs on purpose: a read
+    // with no --db used to exit 2 ("there is no default location"); now it reads the store that
     // belongs to the checkout's remote.
     let w = World::new();
     let repo = w.checkout("demo", Some("https://github.com/ArcavenAE/demo.git"));
@@ -501,4 +501,97 @@ fn db_still_overrides_the_default() {
         home_before,
         "--db reads touch no default store"
     );
+}
+
+// ---- review round 1 on kos#246: no credential in a message, no store
+// directory left by a refused write, and a private cache directory ----
+
+#[test]
+fn a_refused_remote_never_echoes_its_userinfo() {
+    let w = World::new();
+    for (n, url) in [
+        "https://user:hunter2token@github.com//kos",
+        "https://hunter2token@github.com/ArcavenAE/..",
+        "hunter2token@github.com:ArcavenAE//kos.git",
+        "user:hunter2token@github.com:ArcavenAE//kos.git",
+        "https://user:hunter2token@github.com/onlyone",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let repo = w.checkout(&format!("secret{n}"), Some(url));
+        let out = w.kos(&repo, &["facts", "where"]);
+        assert_ne!(out.code, 0, "remote {url} must be refused");
+        assert!(
+            !out.stderr.contains("hunter2token") && !out.stdout.contains("hunter2token"),
+            "remote {url} leaked its userinfo: {:?}",
+            out.stderr
+        );
+        assert!(
+            out.stderr.contains("github.com"),
+            "the refusal still names the host, so a reader can find the remote: {:?}",
+            out.stderr
+        );
+    }
+}
+
+#[test]
+fn a_refused_write_leaves_no_store_directory() {
+    let w = World::new();
+    let repo = w.checkout("demo", Some("https://github.com/ArcavenAE/demo.git"));
+    let missing = s(&w.dir.path().join("does-not-exist"));
+    let missing_yaml = format!("{missing}.yaml");
+    let missing_jsonl = format!("{missing}.jsonl");
+    let ingest_missing_index = vec![
+        "facts",
+        "ingest-scip",
+        "--at",
+        "1",
+        "--repo",
+        "demo",
+        "--commit",
+        "c1",
+        "--index",
+        &missing,
+        "--log",
+        &missing,
+        "--checkout",
+        &repo.to_str().unwrap(),
+    ];
+    for args in [
+        vec!["facts", "load", "--at", "1", missing_yaml.as_str()],
+        vec!["facts", "import", missing_jsonl.as_str()],
+        ingest_missing_index,
+    ] {
+        let out = w.kos(&repo, &args);
+        assert_ne!(out.code, 0, "{args:?} must be refused");
+        assert!(
+            listing(&w.home()).is_empty(),
+            "{args:?} left {:?} under HOME",
+            listing(&w.home())
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_default_store_directories_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = World::new();
+    let repo = w.checkout("demo", Some("https://github.com/ArcavenAE/demo.git"));
+    let args = w.ingest_args("demo", &repo);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ingest = w.kos(&repo, &refs);
+    assert_eq!(ingest.code, 0, "{}", ingest.stderr);
+    let (path, _) = w.where_in(&repo);
+    let slug_dir = path.parent().unwrap();
+    let facts_dir = slug_dir.parent().unwrap();
+    assert!(facts_dir.ends_with("kos/facts"), "{facts_dir:?}");
+    for dir in [facts_dir, slug_dir] {
+        let mode = fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode, 0o700,
+            "{dir:?} holds symbols from private repositories"
+        );
+    }
 }
