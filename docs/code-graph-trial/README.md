@@ -29,6 +29,8 @@ The answer keys were made with `gopls`; the commands and positions for each key 
 
 Fact stores were built with the kos build `alpha-20261128-165425-d7e6357` and `scip-go` 0.2.7, by the recipe in [docs/scip-ingest/indexing-recipe.md](../scip-ingest/indexing-recipe.md). `index-more.sh` is the loop that built the stores for the other repositories (ThreeDoors, director, sideshow, usher, kos). The source copies and fact stores themselves are not part of this kit.
 
+One store did not build cleanly: the Go ingest of the director repository failed ("go list did not succeed", exit 1). Its modules are in `cmd/director-mcp` and `probe/leaf-fabric/fabtool`, with no `go.mod` at the root, and the loop runs `go list -json ./...` at the root. A rerun on a second host would likely fail the same way, so read that failure as a property of the repository layout and not of the host.
+
 ## How answers were scored
 
 An answer is correct when the set of its non-empty lines equals the set of lines in the answer key (`truth/<question>.txt`). There is no partial credit: one missing or extra line makes the answer wrong. Order and duplicates do not matter.
