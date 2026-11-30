@@ -1392,6 +1392,14 @@ fn source_lines_survive_a_checkout_below_the_git_root() {
     let w = World::new_below("mod", &W_FILES);
     w.load(1, &index(w_documents()));
     let checkout = s(&w.checkout);
+    // `refs` first: it stands on main, so it fails for the path alone.
+    let refs = invoke(&w.db(), "refs", &["--checkout", &checkout], "z().");
+    assert_eq!(refs.code, 0, "{}", refs.stderr);
+    assert!(
+        refs.stdout.contains("\t// i.go line 13\n"),
+        "{}",
+        refs.stdout
+    );
     let got = w.run("callers", &["--checkout", &checkout], "d().");
     assert_eq!(
         got.rows,
@@ -1407,13 +1415,6 @@ fn source_lines_survive_a_checkout_below_the_git_root() {
         ],
         "{}",
         got.stdout
-    );
-    let refs = invoke(&w.db(), "refs", &["--checkout", &checkout], "z().");
-    assert_eq!(refs.code, 0, "{}", refs.stderr);
-    assert!(
-        refs.stdout.contains("\t// i.go line 13\n"),
-        "{}",
-        refs.stdout
     );
 }
 
