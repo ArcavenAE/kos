@@ -43,3 +43,7 @@ work actually moved without requiring it to move that way.
 2. What is lost when a path that did not follow the cycle has to be written up as if it did?
 3. What are the broader forces, and how would anyone find out?
 4. What would a record of how work actually moved look like, if it required no particular path?
+
+## The operator's question
+
+The operator, verbatim: "how do we chart a vector towards improvement without knowing all the detailed moves, and how do we describe the arc without knowing the precise movements?"
