@@ -5,40 +5,87 @@ does not run an indexer. This page is the recipe for producing the three inputs
 it takes: the index, the indexer's log, and a checkout of the repo at the
 commit that was indexed.
 
-## Keep the Go build cache outside the clone
+## Go
 
-Set `GOCACHE` to a directory outside the repo checkout before running
-`scip-go`. When the cache sat beside the clone, scip-go indexed the test mains
-the build generated there, which added 67 to 68 documents and 6,516 to 6,801
-facts per commit to one repo in the probe that preceded this feature. The
-ingest skips any document whose path leaves the repo root (`../`) and reports
-how many it skipped, but that filter is the second line of defence. The first
-is this setting.
+Use `scripts/scip-go-index.sh`, with scip-go v0.2.10 or later:
 
 ```sh
-mkdir -p "$SCRATCH/gocache"
-cd "$CHECKOUT"
-GOCACHE="$SCRATCH/gocache" scip-go index --output "$SCRATCH/index.scip" \
-  > "$SCRATCH/index.log" 2>&1
-echo "exit: $?" >> "$SCRATCH/index.log"
+scripts/scip-go-index.sh "$CHECKOUT" "$SCRATCH"
 ```
 
-The last line of a scip-go log is `exit: <n>`, written by the recipe itself, so
-the ingest can see the indexer's exit status. A check that refuses a failed
-run reads it.
+It takes a checkout whose root holds `go.mod` and a new directory outside it,
+and writes `index.scip`, `index.log` and `golist.json` there. `SCIP_GO` names
+the indexer binary when `scip-go` is not on PATH.
 
-For a Go repo, also write the file set the module builds, from the same
-checkout and with the same `GOCACHE`:
+### Why scip-go runs more than once
+
+One `scip-go index` run misses implementers. When a package has an in-package
+`_test.go` file, scip-go keeps the test build of that package and checks
+interfaces against it, while packages that import it were type-checked against
+the plain build. A type in another package whose method signatures name a type
+of that package then gets no implementation relationship, and
+`kos facts impls` does not return it. The upstream change
+[scip-go#312](https://github.com/scip-code/scip-go/pull/312) addresses the same
+mismatch and was open when this recipe was written.
+
+The script therefore runs scip-go three ways and concatenates the outputs,
+which protobuf reads as one index and the ingest stores as one set of facts:
+
+| run | what it adds |
+|---|---|
+| `index ./...` | every definition and reference |
+| `index --skip-tests ./...` | implementers outside test files, whether or not their package imports the interface's package |
+| `index <package>`, once for each package | implementers in that package's test files, of interfaces from packages it imports |
+
+The type check stays Go's own; the extra runs only change which build of a
+dependency it sees. The ingest's `filtered:` counts include every run, so the
+local symbol counts are larger than one run's.
+
+scip-go v0.2.10 or later is needed: with v0.2.7 the extra runs also add method
+references under a second spelling of the interface method's symbol.
+
+### What `kos facts impls` still does not return for Go
+
+- A type in a `_test.go` file that implements an interface of a package its own
+  package does not import, when the one-run check misses it.
+- A type declared outside the module. scip-go lists those apart from the
+  documents, and the ingest reads documents only.
+- An interface that satisfies another interface. scip-go records the
+  relationship for concrete types.
+- A type declared inside a function. scip-go matches package-level types.
+- Anything outside the module at the checkout root, since each run indexes that
+  module.
+
+Generic types and interfaces have not been checked either way.
+
+`tests/fixtures/go-impls/check.sh` runs the script on a small module and checks
+the implementers kos returns. It needs scip-go, so `cargo test` and CI do not
+run it:
 
 ```sh
-GOCACHE="$SCRATCH/gocache" go list -json ./... > "$SCRATCH/golist.json" 2> "$SCRATCH/golist.err"
-echo "exit: $?" >> "$SCRATCH/golist.json"
+KOS=target/debug/kos SCIP_GO=scip-go tests/fixtures/go-impls/check.sh
 ```
 
-The last line of the list is `exit: <n>`, written by the recipe, the way the
-scip-go log's is. The ingest refuses a list that does not end with `exit: 0`, so
-a `go list` that stopped part way is not trusted. `--golist` is for a Go index
-only; the ingest refuses it with an index from any other indexer.
+### The build cache stays outside the clone
+
+The script sets `GOCACHE` to a directory under its output directory. When the
+cache sat beside the clone, scip-go indexed the test mains the build generated
+there, which added 67 to 68 documents and 6,516 to 6,801 facts per commit to
+one repo in the probe that preceded this feature. The ingest skips any document
+whose path leaves the repo root (`../`) and reports how many it skipped, but
+that filter is the second line of defence.
+
+### What the log and the file list are for
+
+The last line of `index.log` is `exit: <n>`, written by the script, so the
+ingest can see the indexer's exit status; it is the first nonzero status of any
+run. A check that refuses a failed run reads it.
+
+`golist.json` is the output of `go list -json ./...`, the file set the module
+builds, with its own `exit: <n>` line. The ingest refuses a list that does not
+end with `exit: 0`, so a `go list` that stopped part way is not trusted.
+`--golist` is for a Go index only; the ingest refuses it with an index from any
+other indexer.
 
 The ingest requires an index document for every file in that output (`GoFiles`
 and `CgoFiles`, relative to `Module.Dir`). Without it, a path rule stands in:
