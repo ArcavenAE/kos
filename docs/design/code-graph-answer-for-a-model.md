@@ -71,11 +71,13 @@ Five flat tickets, with no parent. aae-orc-d4p4h keeps its id for the completene
 
 | Ticket | Scope | Depends on |
 |---|---|---|
-| T-order (new) | section 2 | |
+| T-order (aae-orc-rhiht) | section 2 | |
 | aae-orc-d4p4h | section 3 | aae-orc-hypo3, 81dfr's T-coverage-count, T-order |
-| T-outline (new) | section 4, small form | T-order, aae-orc-d4p4h (the statement) |
-| T-outline-sig (new) | section 4, kind and signature | 81dfr's T-rs-check (fill rates), T-outline; branches after hypo3 T-ingest and aae-orc-81dfr (same file) |
-| T-outline-lines (new) | section 4, line numbers | aae-orc-l00v9, T-outline |
+| T-outline (aae-orc-vkon2) | section 4, small form | T-order, aae-orc-d4p4h (the statement) |
+| T-outline-sig (aae-orc-dmp5v) | section 4, kind and signature | 81dfr's T-rs-check (fill rates), T-outline; branches after hypo3 T-ingest and aae-orc-81dfr (same file) |
+| T-outline-lines (aae-orc-z2v1h) | section 4, line numbers | aae-orc-l00v9, T-outline |
+
+The new tickets were filed flat in bd on 2026-11-30, with their edges; the ids are in the table.
 
 All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `cargo test`.
 
