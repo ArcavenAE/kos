@@ -60,12 +60,14 @@ macro_rules! live_at {
 
 pub mod cli;
 mod exchange;
+mod positions;
 mod read;
 mod refs;
 pub mod scip_ingest;
 mod traverse;
 
 pub use exchange::Harvest;
+pub use positions::{Position, RepoPositions, Written};
 pub use traverse::{Direction, Step};
 
 /// A version of the fact set. Opaque to the store: it only compares them.

@@ -276,6 +276,19 @@ impl World {
         (lines, trailer)
     }
 
+    /// The `enclosing` column of every row of the positions table; no rows
+    /// when the store has no such table.
+    fn stored_enclosing(&self) -> Vec<Option<String>> {
+        let conn = rusqlite::Connection::open(self.db()).unwrap();
+        let Ok(mut stmt) = conn.prepare("SELECT enclosing FROM occurrences") else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
     /// The `(entity, attribute, value)` facts live at `at`.
     fn facts_at(&self, at: i64) -> BTreeSet<(String, String, String)> {
         let out = kos(&[
@@ -775,15 +788,15 @@ fn enclosing_is_dash_and_no_occ_in_fact_when_no_definition_carries_a_range() {
         .map(|r| r.get(2).cloned().unwrap_or_default())
         .collect();
     assert_eq!(enclosing, vec!["-", "-"]);
-    let facts = w.facts_at(1);
     assert_eq!(
-        facts.iter().filter(|(_, a, _)| a == "occ/line").count(),
-        3,
-        "each occurrence is stored"
+        w.stored_enclosing(),
+        vec![None, None, None],
+        "each occurrence is stored, with no enclosing symbol"
     );
+    let facts = w.facts_at(1);
     assert!(
-        !facts.iter().any(|(_, a, _)| a == "occ/in"),
-        "no occ/in fact: {facts:?}"
+        !facts.iter().any(|(e, _, _)| e.starts_with("occ/")),
+        "positions are not facts: {facts:?}"
     );
 }
 

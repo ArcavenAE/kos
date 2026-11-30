@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use kos::facts::{Fact, FactStore, Version};
+use kos::facts::{Fact, FactStore, Position, RepoPositions, Version};
 use serde_json::Value;
 
 struct Out {
@@ -49,16 +49,45 @@ const UNREFERENCED: &str = "rust-analyzer cargo kos . facts/Unused#";
 /// A document path with a tab and a newline in it.
 const AWKWARD_DOC: &str = "kos:src/we\tird\nname.rs";
 
-/// The facts of one occurrence: the `n`th of `symbol` in `document`, at a
-/// 0-based line and column.
-fn occ(document: &str, symbol: &str, n: usize, line: u32, col: u32, role: &str) -> Vec<Fact> {
-    let e = format!("occ/{document}:{symbol}:{n}");
-    vec![
-        f(&e, "occ/symbol", symbol),
-        f(&e, "occ/line", &line.to_string()),
-        f(&e, "occ/col", &col.to_string()),
-        f(&e, "occ/role", role),
-    ]
+/// One occurrence: the `n`th of `symbol` in `path`, at a 0-based line and
+/// column.
+fn occ(path: &str, symbol: &str, n: u32, line: u32, col: u32, definition: bool) -> Position {
+    Position {
+        path: path.to_string(),
+        symbol: symbol.to_string(),
+        n,
+        line,
+        col,
+        definition,
+        enclosing: None,
+    }
+}
+
+/// One load of `repo` at `at`: its facts and its positions.
+#[allow(clippy::too_many_arguments)]
+fn load(
+    store: &mut FactStore,
+    at: i64,
+    repo: &str,
+    commit: &str,
+    retract: &[Fact],
+    assert: &[Fact],
+    occurrences: &[Position],
+) {
+    let mut assert = assert.to_vec();
+    assert.extend(load_of(repo, at, commit));
+    store
+        .apply_load(
+            v(at),
+            retract,
+            &assert,
+            &RepoPositions {
+                repo,
+                commit,
+                occurrences,
+            },
+        )
+        .unwrap();
 }
 
 /// The two provenance facts a read uses, of one load of `repo` at `at`.
@@ -70,59 +99,78 @@ fn load_of(repo: &str, at: i64, commit: &str) -> Vec<Fact> {
 /// A code graph in two versions. At version 1, three kos documents reference
 /// `TRAV`; at version 2 one of them stops and another starts, and `DISK` stops
 /// implementing `TRAIT`. A marvel document at the same path `src/a.rs` refers
-/// to marvel's own `FactStore`. Each document fact has its occurrence, and
-/// each load its commit (`c1` and `c2` for kos, `m1` for marvel).
+/// to marvel's own `FactStore`. Each document fact has its occurrence. kos is
+/// loaded at 1 (commit `c1`) and again at 2 (`c2`), marvel at 1 (`m1`).
 fn code_store(dir: &Path) -> PathBuf {
     let db = dir.join("code.db");
     let mut store = FactStore::open(&db).unwrap();
-    store
-        .assert_facts(
-            v(1),
-            &[
-                f("kos:src/a.rs", "code/defines", STORE),
-                f("kos:src/a.rs", "code/defines", TRAV),
-                f("kos:src/a.rs", "code/references", TRAV),
-                f("kos:src/a.rs", "code/references", STORE),
-                f("kos:src/b.rs", "code/references", TRAV),
-                f(AWKWARD_DOC, "code/references", TRAV),
-                f("kos:src/r.rs", "code/defines", TRAIT),
-                f("kos:src/r.rs", "code/defines", MEM),
-                f("kos:src/r.rs", "code/defines", DISK),
-                f("kos:src/z.rs", "code/defines", UNREFERENCED),
-                f(MEM, "code/implements", TRAIT),
-                f(DISK, "code/implements", TRAIT),
-                f("marvel:src/a.rs", "code/defines", MARVEL_STORE),
-                f("marvel:src/a.rs", "code/references", MARVEL_STORE),
-                f("kos", "code/depends_on", "cargo serde 1.0"),
-                f("kos", "code/depends_on", "cargo thiserror 2.0"),
-                f("marvel", "code/depends_on", "cargo serde 1.0"),
-            ],
-        )
-        .unwrap();
-    let mut enclosed = occ("kos:src/a.rs", TRAV, 1, 9, 4, "ref");
-    enclosed.push(f(&enclosed[0].e, "occ/in", STORE));
-    let first: Vec<Fact> = [
-        occ("kos:src/a.rs", TRAV, 0, 1, 3, "def"),
+    let mut enclosed = occ("src/a.rs", TRAV, 1, 9, 4, false);
+    enclosed.enclosing = Some(STORE.to_string());
+    let tab = AWKWARD_DOC.strip_prefix("kos:").unwrap();
+    let stays = vec![
+        occ("src/a.rs", TRAV, 0, 1, 3, true),
         enclosed,
-        occ("kos:src/b.rs", TRAV, 0, 3, 0, "ref"),
-        occ(AWKWARD_DOC, TRAV, 0, 0, 0, "ref"),
-        occ("kos:src/a.rs", STORE, 0, 0, 0, "def"),
-        occ("kos:src/a.rs", STORE, 1, 20, 0, "ref"),
-        occ("kos:src/z.rs", UNREFERENCED, 0, 0, 0, "def"),
-        occ("marvel:src/a.rs", MARVEL_STORE, 0, 0, 0, "def"),
-        occ("marvel:src/a.rs", MARVEL_STORE, 1, 5, 0, "ref"),
-        load_of("kos", 1, "c1"),
-        load_of("marvel", 1, "m1"),
-    ]
-    .concat();
-    store.assert_facts(v(1), &first).unwrap();
-    let mut gone = occ("kos:src/b.rs", TRAV, 0, 3, 0, "ref");
-    gone.push(f("kos:src/b.rs", "code/references", TRAV));
-    gone.push(f(DISK, "code/implements", TRAIT));
-    let mut came = occ("kos:src/c.rs", TRAV, 0, 6, 0, "ref");
-    came.push(f("kos:src/c.rs", "code/references", TRAV));
-    came.extend(load_of("kos", 2, "c2"));
-    store.apply(v(2), &gone, &came).unwrap();
+        occ(tab, TRAV, 0, 0, 0, false),
+        occ("src/a.rs", STORE, 0, 0, 0, true),
+        occ("src/a.rs", STORE, 1, 20, 0, false),
+        occ("src/z.rs", UNREFERENCED, 0, 0, 0, true),
+    ];
+    let mut first = stays.clone();
+    first.push(occ("src/b.rs", TRAV, 0, 3, 0, false));
+    load(
+        &mut store,
+        1,
+        "kos",
+        "c1",
+        &[],
+        &[
+            f("kos:src/a.rs", "code/defines", STORE),
+            f("kos:src/a.rs", "code/defines", TRAV),
+            f("kos:src/a.rs", "code/references", TRAV),
+            f("kos:src/a.rs", "code/references", STORE),
+            f("kos:src/b.rs", "code/references", TRAV),
+            f(AWKWARD_DOC, "code/references", TRAV),
+            f("kos:src/r.rs", "code/defines", TRAIT),
+            f("kos:src/r.rs", "code/defines", MEM),
+            f("kos:src/r.rs", "code/defines", DISK),
+            f("kos:src/z.rs", "code/defines", UNREFERENCED),
+            f(MEM, "code/implements", TRAIT),
+            f(DISK, "code/implements", TRAIT),
+            f("kos", "code/depends_on", "cargo serde 1.0"),
+            f("kos", "code/depends_on", "cargo thiserror 2.0"),
+        ],
+        &first,
+    );
+    load(
+        &mut store,
+        1,
+        "marvel",
+        "m1",
+        &[],
+        &[
+            f("marvel:src/a.rs", "code/defines", MARVEL_STORE),
+            f("marvel:src/a.rs", "code/references", MARVEL_STORE),
+            f("marvel", "code/depends_on", "cargo serde 1.0"),
+        ],
+        &[
+            occ("src/a.rs", MARVEL_STORE, 0, 0, 0, true),
+            occ("src/a.rs", MARVEL_STORE, 1, 5, 0, false),
+        ],
+    );
+    let mut second = stays;
+    second.push(occ("src/c.rs", TRAV, 0, 6, 0, false));
+    load(
+        &mut store,
+        2,
+        "kos",
+        "c2",
+        &[
+            f("kos:src/b.rs", "code/references", TRAV),
+            f(DISK, "code/implements", TRAIT),
+        ],
+        &[f("kos:src/c.rs", "code/references", TRAV)],
+        &second,
+    );
     db
 }
 
@@ -146,13 +194,13 @@ fn json_lines(text: &str) -> Vec<Value> {
 fn text_count_line_is_first_on_stdout() {
     let dir = tempfile::tempdir().unwrap();
     let db = code_store(dir.path());
-    let out = kos(&["facts", "refs", "--db", &s(&db), "--at", "1", TRAV]);
+    let out = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     assert_eq!(
         out.stdout.lines().next(),
         Some(
             format!(
-                "symbol {TRAV} at version 1, commit c1: 4 occurrences on 4 lines in 3 files, 1 def"
+                "symbol {TRAV} at version 2, commit c2: 4 occurrences on 4 lines in 3 files, 1 def"
             )
             .as_str()
         )
@@ -165,22 +213,14 @@ fn text_count_line_is_first_on_stdout() {
 fn pinned_refs_cases_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let db = code_store(dir.path());
-    let out = kos(&[
-        "facts",
-        "refs",
-        "--db",
-        &s(&db),
-        "--at",
-        "1",
-        "FactStore#traverse().",
-    ]);
+    let out = kos(&["facts", "refs", "--db", &s(&db), "FactStore#traverse()."]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     assert_eq!(
         rows(&out.stdout),
         vec![
             "kos:src/a.rs:2\tdef\t-".to_string(),
             format!("kos:src/a.rs:10\tref\t{STORE}"),
-            "kos:src/b.rs:4\tref\t-".to_string(),
+            "kos:src/c.rs:7\tref\t-".to_string(),
             "kos:src/we\\tird\\nname.rs:1\tref\t-".to_string(),
         ]
     );
@@ -196,8 +236,6 @@ fn json_keeps_document_key_adds_fields_and_trailer_gains_commit_defs_lines() {
         "refs",
         "--db",
         &s(&db),
-        "--at",
-        "1",
         "--json",
         "FactStore#traverse().",
     ]);
@@ -220,10 +258,10 @@ fn json_keeps_document_key_adds_fields_and_trailer_gains_commit_defs_lines() {
     assert_eq!(lines[3]["document"], AWKWARD_DOC);
     assert_eq!(lines[4]["query"], "FactStore#traverse().");
     assert_eq!(lines[4]["symbol"], TRAV);
-    assert_eq!(lines[4]["at"], 1);
+    assert_eq!(lines[4]["at"], 2);
     assert_eq!(lines[4]["count"], 4);
     assert_eq!(lines[4]["truncated"], false);
-    assert_eq!(lines[4]["commit"], "c1");
+    assert_eq!(lines[4]["commit"], "c2");
     assert_eq!(lines[4]["defs"], 1);
     assert_eq!(lines[4]["lines"], 4);
 }
@@ -264,11 +302,18 @@ fn dependents_returns_the_repos_that_depend_on_the_package() {
 fn as_of_reads_the_facts_of_that_version() {
     let dir = tempfile::tempdir().unwrap();
     let db = code_store(dir.path());
+    // kos was loaded again at 2, so its positions at 1 are gone: refs says so.
     let at1 = kos(&["facts", "refs", "--db", &s(&db), "--at", "1", TRAV]);
+    assert_eq!(at1.code, 1, "stdout: {}", at1.stdout);
+    assert_eq!(at1.stdout, "");
+    assert!(
+        at1.stderr.contains("kos") && at1.stderr.contains("version 2"),
+        "{:?}",
+        at1.stderr
+    );
+    assert!(at1.stderr.contains("hint:"), "{:?}", at1.stderr);
     let at2 = kos(&["facts", "refs", "--db", &s(&db), "--at", "2", TRAV]);
-    assert_eq!(at1.code, 0, "stderr: {}", at1.stderr);
     assert_eq!(at2.code, 0, "stderr: {}", at2.stderr);
-    assert!(at1.stdout.contains("kos:src/b.rs") && !at1.stdout.contains("kos:src/c.rs"));
     assert!(at2.stdout.contains("kos:src/c.rs") && !at2.stdout.contains("kos:src/b.rs"));
     let impls2 = kos(&["facts", "impls", "--db", &s(&db), "--at", "2", TRAIT]);
     assert_eq!(impls2.stdout, format!("{MEM}\n"));
@@ -415,17 +460,7 @@ fn a_symbol_nobody_references_is_an_empty_answer_and_not_an_error() {
 fn limit_truncates_and_says_so_in_both_forms() {
     let dir = tempfile::tempdir().unwrap();
     let db = code_store(dir.path());
-    let text = kos(&[
-        "facts",
-        "refs",
-        "--db",
-        &s(&db),
-        "--at",
-        "1",
-        "--limit",
-        "2",
-        TRAV,
-    ]);
+    let text = kos(&["facts", "refs", "--db", &s(&db), "--limit", "2", TRAV]);
     assert_eq!(text.code, 0, "stderr: {}", text.stderr);
     assert_eq!(
         rows(&text.stdout),
@@ -444,8 +479,6 @@ fn limit_truncates_and_says_so_in_both_forms() {
         "refs",
         "--db",
         &s(&db),
-        "--at",
-        "1",
         "--limit",
         "2",
         "--json",
@@ -462,7 +495,7 @@ fn limit_truncates_and_says_so_in_both_forms() {
 fn text_escapes_a_tab_and_a_newline_and_json_keeps_them_exact() {
     let dir = tempfile::tempdir().unwrap();
     let db = code_store(dir.path());
-    let text = kos(&["facts", "refs", "--db", &s(&db), "--at", "1", TRAV]);
+    let text = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
     assert!(
         text.stdout
             .contains("kos:src/we\\tird\\nname.rs:1\tref\t-\n"),
@@ -476,16 +509,7 @@ fn text_escapes_a_tab_and_a_newline_and_json_keeps_them_exact() {
         "a tab in a field does not add a column: {:?}",
         text.stdout
     );
-    let json = kos(&[
-        "facts",
-        "refs",
-        "--db",
-        &s(&db),
-        "--at",
-        "1",
-        "--json",
-        TRAV,
-    ]);
+    let json = kos(&["facts", "refs", "--db", &s(&db), "--json", TRAV]);
     assert_eq!(json_lines(&json.stdout)[3]["document"], AWKWARD_DOC);
 }
 
@@ -516,13 +540,21 @@ fn text_escapes_a_backslash_so_a_literal_backslash_t_differs_from_a_tab() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("esc.db");
     let mut store = FactStore::open(&db).unwrap();
-    let mut facts = vec![
-        f("kos:src/tab\there.rs", "code/references", TRAV),
-        f("kos:src/lit\\there.rs", "code/references", TRAV),
-    ];
-    facts.extend(occ("kos:src/tab\there.rs", TRAV, 0, 0, 0, "ref"));
-    facts.extend(occ("kos:src/lit\\there.rs", TRAV, 0, 0, 0, "ref"));
-    store.assert_facts(v(1), &facts).unwrap();
+    load(
+        &mut store,
+        1,
+        "kos",
+        "c1",
+        &[],
+        &[
+            f("kos:src/tab\there.rs", "code/references", TRAV),
+            f("kos:src/lit\\there.rs", "code/references", TRAV),
+        ],
+        &[
+            occ("src/tab\there.rs", TRAV, 0, 0, 0, false),
+            occ("src/lit\\there.rs", TRAV, 0, 0, 0, false),
+        ],
+    );
     drop(store);
     let text = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
     assert_eq!(text.code, 0, "stderr: {}", text.stderr);
@@ -603,15 +635,13 @@ fn without_limit_the_verb_shows_200_results_and_says_how_many_there_are() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("many.db");
     let mut store = FactStore::open(&db).unwrap();
-    let facts: Vec<Fact> = (0..201)
-        .flat_map(|i| {
-            let document = format!("kos:src/f{i:03}.rs");
-            let mut facts = occ(&document, TRAV, 0, 0, 0, "ref");
-            facts.push(f(&document, "code/references", TRAV));
-            facts
-        })
+    let paths: Vec<String> = (0..201).map(|i| format!("src/f{i:03}.rs")).collect();
+    let facts: Vec<Fact> = paths
+        .iter()
+        .map(|p| f(&format!("kos:{p}"), "code/references", TRAV))
         .collect();
-    store.assert_facts(v(1), &facts).unwrap();
+    let occurrences: Vec<Position> = paths.iter().map(|p| occ(p, TRAV, 0, 0, 0, false)).collect();
+    load(&mut store, 1, "kos", "c1", &[], &facts, &occurrences);
     drop(store);
     let out = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
@@ -653,13 +683,21 @@ fn a_query_that_is_a_whole_name_resolves_to_it_though_a_longer_name_ends_with_it
     let short = "cargo kos . facts/Twin#";
     let long = "rust-analyzer cargo kos . facts/Twin#";
     let mut store = FactStore::open(&db).unwrap();
-    let mut facts = vec![
-        f("kos:src/short.rs", "code/references", short),
-        f("kos:src/long.rs", "code/references", long),
-    ];
-    facts.extend(occ("kos:src/short.rs", short, 0, 0, 0, "ref"));
-    facts.extend(occ("kos:src/long.rs", long, 0, 0, 0, "ref"));
-    store.assert_facts(v(1), &facts).unwrap();
+    load(
+        &mut store,
+        1,
+        "kos",
+        "c1",
+        &[],
+        &[
+            f("kos:src/short.rs", "code/references", short),
+            f("kos:src/long.rs", "code/references", long),
+        ],
+        &[
+            occ("src/short.rs", short, 0, 0, 0, false),
+            occ("src/long.rs", long, 0, 0, 0, false),
+        ],
+    );
     drop(store);
     // `short` is a suffix of `long` at a space, so both end the query.
     let out = kos(&["facts", "refs", "--db", &s(&db), "--json", short]);
@@ -704,5 +742,72 @@ fn documents_without_positions_are_counted_in_a_note() {
     assert!(
         notes.contains("2 documents have no recorded positions"),
         "{notes}"
+    );
+    let text = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
+    let head = text.stdout.lines().next().unwrap_or_default();
+    assert!(
+        head.ends_with(", 2 documents without positions"),
+        "a zero is never read alone: {head:?}"
+    );
+}
+
+// l00v9 26
+#[test]
+fn positions_of_a_repo_not_loaded_since_answer_at_that_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = code_store(dir.path());
+    // marvel was last loaded at 1; kos, loaded again at 2, does not name this.
+    let out = kos(&[
+        "facts",
+        "refs",
+        "--db",
+        &s(&db),
+        "--at",
+        "1",
+        "store/FactStore#",
+    ]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(
+        rows(&out.stdout),
+        vec!["marvel:src/a.rs:1\tdef\t-", "marvel:src/a.rs:6\tref\t-"]
+    );
+    assert!(
+        out.stdout.lines().next().unwrap().contains("commit m1"),
+        "{:?}",
+        out.stdout
+    );
+}
+
+// l00v9 28
+#[test]
+fn positions_older_than_the_latest_load_are_not_printed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("mixed.db");
+    let mut store = FactStore::open(&db).unwrap();
+    load(
+        &mut store,
+        1,
+        "kos",
+        "c1",
+        &[],
+        &[f("kos:src/a.rs", "code/references", TRAV)],
+        &[occ("src/a.rs", TRAV, 0, 3, 0, false)],
+    );
+    let before = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
+    assert_eq!(rows(&before.stdout), vec!["kos:src/a.rs:4\tref\t-"]);
+    // A load that records no positions, as an earlier kos makes it.
+    store.apply(v(2), &[], &load_of("kos", 2, "c2")).unwrap();
+    drop(store);
+    let out = kos(&["facts", "refs", "--db", &s(&db), TRAV]);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(rows(&out.stdout), Vec::<&str>::new(), "{:?}", out.stdout);
+    let head = out.stdout.lines().next().unwrap_or_default();
+    assert!(head.ends_with(", 1 document without positions"), "{head:?}");
+    assert!(
+        out.stdout
+            .lines()
+            .any(|l| l.starts_with("note: ") && l.contains("kos") && l.contains("version 1")),
+        "{:?}",
+        out.stdout
     );
 }

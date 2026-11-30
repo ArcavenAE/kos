@@ -1882,16 +1882,24 @@ fn calls_index(repo: &str, with_pkg: bool, shift: i32, calls: &[(i32, i32)]) -> 
     index("scip-go", "0.2.7", docs)
 }
 
-/// The entity of the `n`th occurrence of `Run` in `main.go` of `repo`.
-fn run_occurrence(repo: &str, n: usize) -> String {
-    format!(
-        "occ/{repo}:main.go:{}:{n}",
-        go(
-            &format!("github.com/x/{repo}"),
-            ".",
-            &format!("`github.com/x/{repo}/pkg`/Run().")
-        )
+/// The symbol of `Run` in `repo`, as the store holds it.
+fn run_symbol(repo: &str) -> String {
+    go(
+        &format!("github.com/x/{repo}"),
+        ".",
+        &format!("`github.com/x/{repo}/pkg`/Run()."),
     )
+}
+
+/// One row of the positions table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Row {
+    /// `(repo, path, symbol, n)`
+    key: (String, String, String, i64),
+    line: i64,
+    col: i64,
+    def: bool,
+    enclosing: Option<String>,
 }
 
 impl World {
@@ -1901,7 +1909,48 @@ impl World {
         out
     }
 
-    /// The facts at `at` whose entity is an occurrence.
+    /// The position rows the store holds, in key order; none when it has no
+    /// positions table.
+    fn positions(&self) -> Vec<Row> {
+        let conn = rusqlite::Connection::open(self.db()).unwrap();
+        let there: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = 'occurrences'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        if there == 0 {
+            return Vec::new();
+        }
+        let mut stmt = conn
+            .prepare(
+                "SELECT repo, path, symbol, n, line, col, def, enclosing FROM occurrences
+                 ORDER BY repo, path, symbol, n",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok(Row {
+                key: (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?),
+                line: r.get(4)?,
+                col: r.get(5)?,
+                def: r.get(6)?,
+                enclosing: r.get(7)?,
+            })
+        })
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect()
+    }
+
+    /// The position rows of `repo`.
+    fn positions_of(&self, repo: &str) -> Vec<Row> {
+        let mut rows = self.positions();
+        rows.retain(|r| r.key.0 == repo);
+        rows
+    }
+
+    /// The facts at `at` whose entity is an occurrence: positions are not facts.
     fn occurrence_facts_at(&self, at: i64) -> BTreeSet<Triple> {
         self.facts_at(&self.db(), at)
             .into_iter()
@@ -1940,26 +1989,24 @@ fn occ_key_survives_a_line_insert() {
     let co = w.go_checkout("kos");
     let calls = [(5, 1), (9, 1)];
     w.load_go("kos", 1, &calls_index("kos", true, 0, &calls), &co);
+    let before = w.positions();
     w.load_go("kos", 2, &calls_index("kos", true, 1, &calls), &co);
 
-    let changed: BTreeSet<(String, Triple)> = w
-        .diff(&w.db(), 1, 2)
+    assert_eq!(before.len(), 4, "four occurrences: {before:?}");
+    // The shift moves every line of main.go and none of pkg/a.go.
+    let moved: Vec<Row> = before
         .into_iter()
-        .filter(|(_, (e, _, _))| e.starts_with("occ/"))
+        .map(|mut r| {
+            if r.key.1 == "main.go" {
+                r.line += 1;
+            }
+            r
+        })
         .collect();
-    let line = |op: &str, e: &str, v: &str| (op.to_string(), t(e, "occ/line", v));
-    let main_occ = "occ/kos:main.go:scip-go gomod github.com/x/kos . `github.com/x/kos`/main().:0";
-    let want = BTreeSet::from([
-        line("removed", main_occ, "2"),
-        line("added", main_occ, "3"),
-        line("removed", &run_occurrence("kos", 0), "5"),
-        line("added", &run_occurrence("kos", 0), "6"),
-        line("removed", &run_occurrence("kos", 1), "9"),
-        line("added", &run_occurrence("kos", 1), "10"),
-    ]);
     assert_eq!(
-        changed, want,
-        "one inserted line moves occ/line and nothing else"
+        w.positions(),
+        moved,
+        "the same keys, and only the line differs"
     );
 }
 
@@ -1972,20 +2019,13 @@ fn ordinal_is_source_order_not_index_order() {
     let calls = [(9, 1), (5, 8), (5, 1)];
     w.load_go("kos", 1, &calls_index("kos", true, 0, &calls), &co);
 
-    let place = |n: usize| {
-        let facts = w.entity_at(&run_occurrence("kos", n), 1);
-        let get = |a: &str| {
-            facts
-                .iter()
-                .find(|(attribute, _)| attribute == a)
-                .map(|(_, v)| v.clone())
-        };
-        (get("occ/line"), get("occ/col"))
-    };
-    let want = |line: &str, col: &str| (Some(line.to_string()), Some(col.to_string()));
-    assert_eq!(place(0), want("5", "1"));
-    assert_eq!(place(1), want("5", "8"));
-    assert_eq!(place(2), want("9", "1"));
+    let places: Vec<(i64, i64, i64)> = w
+        .positions()
+        .into_iter()
+        .filter(|r| r.key.1 == "main.go" && r.key.2 == run_symbol("kos"))
+        .map(|r| (r.key.3, r.line, r.col))
+        .collect();
+    assert_eq!(places, vec![(0, 5, 1), (1, 5, 8), (2, 9, 1)]);
 }
 
 // 20
@@ -2002,7 +2042,23 @@ fn removed_occurrence_is_retracted() {
     w.load_go("kos", 2, &calls_index("kos", true, 0, &[(5, 1)]), &co);
 
     assert_eq!(w.reference_rows(2, "Run().").len(), 1, "one row at 2");
-    assert_eq!(w.reference_rows(1, "Run().").len(), 2, "two rows at 1");
+    let at1 = kos(&["facts", "refs", "--db", &s(&w.db()), "--at", "1", "Run()."]);
+    assert_eq!(
+        at1.code, 1,
+        "the positions of 1 are gone, and refs says so: {}",
+        at1.stdout
+    );
+    assert_eq!(at1.stdout, "");
+    assert!(
+        at1.stderr.contains("kos") && at1.stderr.contains("version 2"),
+        "{:?}",
+        at1.stderr
+    );
+    assert!(
+        w.code_facts_at(1)
+            .contains(&t("kos:main.go", "code/references", &run_symbol("kos"))),
+        "the code/ history still answers"
+    );
 }
 
 // 21
@@ -2012,16 +2068,16 @@ fn idempotent_reload_asserts_and_retracts_zero_by_attribute() {
     let co = w.go_checkout("kos");
     let idx = calls_index("kos", true, 0, &[(5, 1), (9, 1)]);
     w.load_go("kos", 1, &idx, &co);
+    let first = w.positions();
     let again = w.load_go("kos", 2, &idx, &co);
 
-    let facts = w.occurrence_facts_at(1);
-    for attribute in ["occ/symbol", "occ/line", "occ/col", "occ/role"] {
-        assert_eq!(
-            facts.iter().filter(|(_, a, _)| a == attribute).count(),
-            4,
-            "{attribute}: one per occurrence"
-        );
-    }
+    assert_eq!(first.len(), 4, "one row per occurrence: {first:?}");
+    assert_eq!(w.positions(), first, "the same index changes no row");
+    assert!(
+        again.stdout.contains("positions: written=0 removed=0"),
+        "{:?}",
+        again.stdout
+    );
     let changed: Vec<(String, Triple)> = w
         .diff(&w.db(), 1, 2)
         .into_iter()
@@ -2033,6 +2089,7 @@ fn idempotent_reload_asserts_and_retracts_zero_by_attribute() {
         "{:?}",
         again.stdout
     );
+    assert_eq!(w.occurrence_facts_at(2), BTreeSet::new());
 }
 
 // 22
@@ -2041,20 +2098,19 @@ fn removed_document_retracts_all_its_occurrences() {
     let w = World::new();
     let co = w.go_checkout("kos");
     w.load_go("kos", 1, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+    let of_the_document = || {
+        w.positions()
+            .into_iter()
+            .filter(|r| r.key.1 == "pkg/a.go")
+            .count()
+    };
+    assert_eq!(of_the_document(), 1, "one occurrence in pkg/a.go");
     let smaller = w.checkout(
         "kos-smaller",
         &[("go.mod", "module x\n"), ("main.go", "package main\n")],
     );
     w.load_go("kos", 2, &calls_index("kos", false, 0, &[(5, 1)]), &smaller);
-
-    let of_the_document = |at: i64| {
-        w.occurrence_facts_at(at)
-            .into_iter()
-            .filter(|(e, _, _)| e.starts_with("occ/kos:pkg/a.go:"))
-            .count()
-    };
-    assert_eq!(of_the_document(1), 4, "one occurrence, four facts");
-    assert_eq!(of_the_document(2), 0, "none once the document is gone");
+    assert_eq!(of_the_document(), 0, "none once the document is gone");
 }
 
 // 23
@@ -2066,16 +2122,41 @@ fn reload_of_one_repo_leaves_other_repos_live() {
     let two = [(5, 1), (9, 1)];
     w.load_go("kos", 1, &calls_index("kos", true, 0, &two), &kos_co);
     w.load_go("kos2", 2, &calls_index("kos2", true, 0, &two), &other_co);
+    let other = w.positions_of("kos2");
     w.load_go("kos", 3, &calls_index("kos", true, 0, &[(5, 1)]), &kos_co);
 
-    let of = |repo: &str, at: i64| -> BTreeSet<Triple> {
-        let prefix = format!("occ/{repo}:");
-        w.occurrence_facts_at(at)
-            .into_iter()
-            .filter(|(e, _, _)| e.starts_with(&prefix))
-            .collect()
-    };
-    assert_eq!(of("kos2", 2).len(), 16, "kos2 holds four occurrences");
-    assert_eq!(of("kos2", 3), of("kos2", 2), "and keeps them");
-    assert_eq!(of("kos", 3).len(), 12, "kos ends the one it lost");
+    assert_eq!(other.len(), 4, "kos2 holds four occurrences: {other:?}");
+    assert_eq!(w.positions_of("kos2"), other, "and keeps them");
+    assert_eq!(w.positions_of("kos").len(), 3, "kos loses the one it lost");
+}
+
+// 27
+#[test]
+fn a_failed_write_keeps_the_old_facts_and_the_old_positions() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+    let positions = w.positions();
+    assert_eq!(positions.len(), 3, "positions are written: {positions:?}");
+    let facts = w.export(&w.db());
+
+    // Fail on a position the second load writes.
+    let conn = rusqlite::Connection::open(w.db()).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_on_position BEFORE INSERT ON occurrences WHEN NEW.line = 9
+         BEGIN SELECT RAISE(ABORT, 'forced failure'); END;",
+    )
+    .unwrap();
+    drop(conn);
+    let out = w.ingest(
+        "kos",
+        "c2",
+        2,
+        &calls_index("kos", true, 0, &[(9, 1)]),
+        GO_LOG_OK,
+        &co,
+    );
+    assert_ne!(out.code, 0, "the forced failure surfaces: {}", out.stdout);
+    assert_eq!(w.positions(), positions, "no position changed");
+    assert_eq!(w.export(&w.db()), facts, "and no fact");
 }
