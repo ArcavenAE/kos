@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-895)
-**Status:** design only, nothing built. Requirements are tagged `[P]` (provisional). Director ruled R-rs-host, R-rs-grade and R-cosign on 2026-11-30; R-py is with the operator (section 7).
+**Status:** design only, nothing built. Requirements are tagged `[P]` (provisional). Director ruled R-rs-host, R-rs-grade and R-cosign on 2026-11-30; R-py is with the operator, and R-rs-ingest is asked of director (section 7).
 **Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `e92ce23c` (build chain B), section 7. This record plans that section; it does not change it.
 **Builds on:** the store and staleness design for aae-orc-hypo3 (`docs/design/code-graph-store-and-staleness.md`, on its own branch), whose tickets T-store, T-ingest and T-build this plan depends on.
 **Method:** a 5ptdd party, rounds 3 and 4 of one party, closed by a forced vote with no open split. The record is on kinu, under the orchestrator's `_bmad-output/party-mode/kos-code-graph-i895-5ptdd-2026-11-30/` (tally in `round-4/tally-81dfr.md`).
@@ -36,10 +36,11 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 - `[P]` The count of 0 is taken as measured. What is not known is its cause: rust-analyzer writes no implementation relationship, or kos drops the ones it writes (kos keeps only `is_implementation` and drops local symbols, `scip_ingest.rs:264`, `:294-298`). The cause decides the source, so it is found before a source is chosen. Until then an answer states what its load measured, the implements count recorded in section 5, never a cause.
 - `[P]` The cause check runs no indexer on a fleet host. A manual-dispatch CI job in kos, on ubuntu with rust-analyzer and rust-src at 1.99.1 and at stable, indexes a two-file trait fixture. It counts all relationships in the raw index against the `is_implementation` ones, and saves the index bytes as a golden fixture. It separates "rust-analyzer writes none" from "kos drops them". The same job also runs `tests/fixtures/go-impls/check.sh`, which no CI runs today.
 - `[P]` Source order after the check:
-  1. the ingest reads whatever relationship rust-analyzer does write;
+  1. the ingest reads whatever relationship rust-analyzer does write. This is an ingest change, and #237 section 7 says the source is "Not an ingest fix", so option 1 differs from the contract and goes to director as a ruling with T-rs-check's result (below);
   2. otherwise, derive implementers from trait-impl symbols. Derived implementers are not compiler grade: they carry their own lower `prov/grade`, and the completeness statement names it (R-rs-grade, ruled). If T-rs-check shows the indexer can emit them, that path is compiler grade and wins;
   3. otherwise, use the trait reference in the impl header, which needs positions (aae-orc-l00v9);
   4. last, a syntactic source at a lower grade (a later question after R5).
+- T-rs-check's result, for one fixture only (one trait, one implementer in another file; kos#248, open): rust-analyzer 1.99.1 and 1.100.1 each write 0 relationships of any kind, so the 0 comes from the indexer for this case, not from kos dropping them. The trait-impl symbol `circle/impl#[Circle][Shape]area().` is present in both indexes. On this fixture option 1 has nothing to read, and option 2 has its input. One fixture does not show this for every Rust construct.
 
 ## 4. Python, built in CI only
 
@@ -67,7 +68,7 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 
 ## 6. Tickets, edges and red tests
 
-Seven flat tickets, with no parent. aae-orc-81dfr keeps its id for Go below the root. The six new ones are a real later split of 81dfr (bd-hierarchy case 1). kos deletes merged branches, so a ticket that edits a file another ticket edits branches from main after that ticket merges, never stacked.
+Six flat tickets, with no parent. aae-orc-81dfr keeps its id for Go below the root. The five new ones are a real later split of 81dfr (bd-hierarchy case 1). kos deletes merged branches, so a ticket that edits a file another ticket edits branches from main after that ticket merges, never stacked.
 
 | Ticket | Scope | Depends on |
 |---|---|---|
@@ -143,6 +144,7 @@ Director ordered the three buildable tickets built (aae-orc-81dfr, T-coverage-co
 - **R-cosign. Ruled:** "no cosign install. Have the design use `gh attestation verify` against the CI-built index's artifact attestation". Section 4 does, and finds nothing missing.
 - **R-py. With the operator.** T-py-ingest and T-py-fetch stay unbuilt until it is ruled.
 - **R5** was ruled by director on 2026-11-30: shell is a stated gap now (#237 section 9).
+- **R-rs-ingest. Asked of director.** Source option 1 (section 3) is an ingest change, which #237 section 7 rules out ("Not an ingest fix"). Options: (a) drop option 1, so the order starts at derived trait-impl symbols; (b) keep option 1 as an amendment to #237 for an indexer that does write the relationship. Recommendation: (a), because T-rs-check found 0 relationships of any kind on its fixture (kos#248) while the trait-impl symbol is present. Valid until 2026-12-07; the architect re-checks it then, or sooner if T-rs-check widens past one fixture.
 - Reported, not ruled here: kinu's toolchain 1.100.0 has no rust-src, and its rust-analyzer shim loops. Both are host matters for the operator.
 
 ## 8. Dissent and withdrawals
