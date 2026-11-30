@@ -1,0 +1,4 @@
+internal/runtime/claude.go:24
+internal/runtime/codex.go:26
+internal/runtime/goose.go:32
+internal/runtime/opencode.go:26

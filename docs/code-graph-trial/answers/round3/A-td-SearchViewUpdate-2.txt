@@ -1,0 +1,4 @@
+internal/tui/command_autocomplete_test.go
+internal/tui/main_model.go
+internal/tui/search_view.go
+internal/tui/search_view_test.go

@@ -1,0 +1,16 @@
+internal/daemon/account_readings_restart_test.go
+internal/daemon/account_series_persist_test.go
+internal/daemon/admission_test.go
+internal/daemon/attach_gate_test.go
+internal/daemon/broker_test.go
+internal/daemon/credential_reveal_gate_test.go
+internal/daemon/daemon_test.go
+internal/daemon/daemon.go
+internal/daemon/plan_test.go
+internal/daemon/rootlock_test.go
+internal/daemon/shutdown_frozen_tmux_test.go
+internal/daemon/spend_flush_test.go
+internal/daemon/start_frozen_tmux_test.go
+internal/daemon/suspend_start_test.go
+internal/daemon/upgrade_seams_test.go
+internal/daemon/vitals_test.go

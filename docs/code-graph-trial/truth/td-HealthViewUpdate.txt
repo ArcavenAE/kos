@@ -1,0 +1,3 @@
+internal/tui/health_view_test.go
+internal/tui/health_view.go
+internal/tui/view_auxiliary_controller.go

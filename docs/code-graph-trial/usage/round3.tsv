@@ -1,0 +1,16 @@
+B	TaskValidate	1	89444	5	11543
+A	HealthViewUpdate	2	92274	5	12894
+A	MilestoneCheckerLoad	1	91009	5	13549
+B	MilestoneCheckerLoad	2	90983	6	14519
+B	TaskValidate	2	90000	6	15244
+B	HealthViewUpdate	1	92170	6	15315
+B	MilestoneCheckerLoad	1	90902	6	16102
+A	TaskValidate	2	91869	6	16265
+A	MilestoneCheckerLoad	2	90129	6	17865
+B	SearchViewUpdate	1	91674	7	18440
+B	HealthViewUpdate	2	91833	8	19383
+A	HealthViewUpdate	1	92428	6	19740
+A	TaskValidate	1	93230	7	20591
+B	SearchViewUpdate	2	97309	8	22119
+A	SearchViewUpdate	1	96960	8	23305
+A	SearchViewUpdate	2	97890	9	29559

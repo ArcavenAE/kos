@@ -1,0 +1,14 @@
+1	grep	correct	8 of 8
+1	graph	correct	7 of 8
+2	grep	correct	12 of 12
+2	graph	correct	12 of 12
+2	grep	tokens	10,159
+2	graph	tokens	3,951
+2	grep	seconds	23.5
+2	graph	seconds	17.0
+3	grep	correct	7 of 8
+3	graph	correct	8 of 8
+3	grep	tokens	5,801
+3	graph	tokens	4,367
+3	grep	seconds	19.2
+3	graph	seconds	16.6
