@@ -58,10 +58,12 @@ Four flat tickets, with no parent. aae-orc-hypo3 keeps its id for the answer sta
 
 | Ticket | Scope | Depends on |
 |---|---|---|
-| T-store (new) | section 2: the resolver, `where`, default reads and ingest | |
-| T-ingest (new) | section 3: the HEAD and tree checks, optional `--at`, version chosen in the transaction | |
+| T-store (aae-orc-mwws7) | section 2: the resolver, `where`, default reads and ingest | |
+| T-ingest (aae-orc-b6eqp) | section 3: the HEAD and tree checks, optional `--at`, version chosen in the transaction | |
 | aae-orc-hypo3 | section 4: the answer statement | T-store, T-ingest |
-| T-build (new) | section 5: the script, lock, preflight and retry | T-store, T-ingest |
+| T-build (aae-orc-5q52m) | section 5: the script, lock, preflight and retry | T-store, T-ingest |
+
+The new tickets were filed flat in bd on 2026-11-30, with their edges; the ids are in the table.
 
 All tests are cargo integration tests that drive the real binary through `CARGO_BIN_EXE_kos` in a tempdir, as `tests/facts_cli.rs:17-18` and `tests/facts_read.rs:17-18` do. CI runs `cargo test --all-targets` (`.github/workflows/ci.yml:87-107`) and has no Go, rust-analyzer or scip-go, so the script tests put stub indexers first on `PATH`. A stub copies a fixture index built by the existing `index()` helper (`tests/scip_ingest.rs:112`). Every test helper that reads runs from its tempdir and clears `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, as `tests/scip_ingest.rs:291-294` does. Today `tests/facts_read.rs:17-22` sets no working directory, so a read would see the kos clone itself.
 
