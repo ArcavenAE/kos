@@ -3,7 +3,7 @@
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-895)
 **Status:** design only, nothing built. Every requirement is provisional (`[P]`) until director rules. Rulings needed are in section 7.
-**Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `d73655db`, section 7. This record plans that section; it does not change it.
+**Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `e92ce23c` (build chain B), section 7. This record plans that section; it does not change it.
 **Builds on:** the store and staleness design for aae-orc-hypo3 (`docs/design/code-graph-store-and-staleness.md`, on its own branch), whose tickets T-store, T-ingest and T-build this plan depends on.
 **Method:** a 5ptdd party, rounds 3 and 4 of one party, closed by a forced vote with no open split. The record is on kinu, under the orchestrator's `_bmad-output/party-mode/kos-code-graph-i895-5ptdd-2026-11-30/` (tally in `round-4/tally-81dfr.md`).
 
@@ -41,7 +41,7 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
   1. the ingest reads whatever relationship rust-analyzer does write;
   2. otherwise, derive implementers from trait-impl symbols;
   3. otherwise, use the trait reference in the impl header, which needs positions (aae-orc-l00v9);
-  4. last, a syntactic source at a lower grade (R5).
+  4. last, a syntactic source at a lower grade (a later question after R5).
 
 ## 4. Python, built in CI only
 
@@ -58,7 +58,7 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 
 ## 4a. Shell
 
-- `[P]` Shell has no SCIP indexer, so for now it is a stated gap, as #237 recommends under R5. An answer names tracked shell files as not covered, with a gap code in aae-orc-d4p4h's completeness statement. A syntactic fact source at a lower grade stays ruling R5.
+- `[P]` Shell has no SCIP indexer, so it is a stated gap, as director ruled under R5 (2026-11-30). An answer names tracked shell files as not covered, with a gap code in aae-orc-d4p4h's completeness statement. A syntactic fact source at a lower grade stays ruling R5.
 - This section was added by the architect after the vote, from the ticket's own scope (it names shell). The party voted no shell item, because the brief did not raise one. It adds no ticket of its own: the gap code is d4p4h's.
 
 ## 5. What each load records about its coverage
@@ -141,7 +141,7 @@ Each recommendation is valid until 2026-12-14; the architect re-checks it then.
 - **R-cosign, cosign on fleet hosts.** May cosign be installed on fleet hosts, and how is its trusted root kept current offline? Installing it is the operator's act. Recommended: ask with R-py, since only Python needs it.
 - **R-rs-host, who runs the read check on the corporate host.** Recommended: the corporate team's seat that reported the claim.
 - **R-rs-grade, derived implementers.** Do derived implementers share `code/implements` under grade `compiler`? Recommended: decide after T-rs-check.
-- **R5** is unchanged from #237.
+- **R5** was ruled by director on 2026-11-30: shell is a stated gap now (#237 section 9).
 - Reported, not ruled here: kinu's toolchain 1.100.0 has no rust-src, and its rust-analyzer shim loops. Both are host matters for the operator.
 
 ## 8. Dissent and withdrawals
