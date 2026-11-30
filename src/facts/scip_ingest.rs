@@ -30,7 +30,11 @@
 //!   fact's value would change every fact's identity at every commit.
 //! - A fact this repo's earlier load asserted, and this index does not hold,
 //!   has its interval ended. It is stale, not graveyard: no `code/` fact has a
-//!   confidence tier, and the source grade is `compiler` for all of them.
+//!   confidence tier, and the source grade is `compiler` for all of them except
+//!   the implementers derived from rust-analyzer trait-impl symbols (rust-analyzer
+//!   writes no relationship). A load that derived any also carries a seventh
+//!   value, `prov/grade_implements` = `derived-from-symbols`, which grades
+//!   every `code/implements` fact of that load; `prov/grade` stays `compiler`.
 //! - A load asserts and ends only its own repo's facts, so one store holds
 //!   several repos. A store holds one repo per package: `code/implements`
 //!   facts belong to the repo that defines their subject symbol's package, so
@@ -91,7 +95,7 @@
 //!   the files the module builds replace that path rule, and the flag is
 //!   refused for an index that scip-go did not write.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -130,7 +134,19 @@ pub struct Report {
     pub positions_written: usize,
     /// Position rows this repo held that the index no longer does.
     pub positions_removed: usize,
+    /// Distinct `code/implements` facts derived from rust-analyzer trait-impl
+    /// symbols, which carry the lower grade `prov/grade_implements`.
+    pub derived_implements: usize,
+    /// Trait-impl symbols that named no single own type and trait, so no fact
+    /// was derived from them.
+    pub unresolved_impls: usize,
 }
+
+/// The value of `prov/grade_implements` on a load that derived implementers
+/// from trait-impl symbols: below `compiler`, because the symbol names the
+/// implementer and the trait by their last path segment and the match back to
+/// a definition is made by that name.
+const DERIVED_GRADE: &str = "derived-from-symbols";
 
 fn refuse(message: impl Into<String>) -> KosError {
     KosError::FactCommand {
@@ -323,12 +339,105 @@ pub fn facts_from_index(repo: &str, index: &Index) -> (BTreeSet<Fact>, Report) {
             }
         }
     }
+    if index.metadata.tool_info.name == "rust-analyzer" {
+        let (derived, unresolved) = derived_implements(index, &own);
+        report.derived_implements = derived.len();
+        report.unresolved_impls = unresolved;
+        facts.extend(derived);
+    }
     for package in packages {
         facts.insert(Fact::new(repo, "code/depends_on", package));
     }
     report.out_of_root_facts = out_of_root.len();
     report.local_facts = local.len();
     (facts, report)
+}
+
+fn is_identifier(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// The name and the module prefix of a type or trait definition symbol such as
+/// `circle/Circle#`, which is `("Circle", "circle/")`.
+fn type_name(descriptors: &str) -> Option<(&str, &str)> {
+    let (prefix, last) = match descriptors.rfind('/') {
+        Some(i) => descriptors.split_at(i + 1),
+        None => ("", descriptors),
+    };
+    let name = last.strip_suffix('#')?;
+    is_identifier(name).then_some((name, prefix))
+}
+
+/// The implementer and the trait of a trait-impl symbol's descriptors, as
+/// rust-analyzer writes them: `circle/impl#[Circle][Shape]area().`.
+fn impl_header(descriptors: &str) -> Option<(&str, &str)> {
+    let rest = &descriptors[descriptors.find("impl#[")? + "impl#[".len()..];
+    let (implementer, rest) = rest.split_once("][")?;
+    let (the_trait, _) = rest.split_once(']')?;
+    (is_identifier(implementer) && is_identifier(the_trait)).then_some((implementer, the_trait))
+}
+
+/// `code/implements` facts for the trait impls of the repo's own packages, read
+/// from the impl symbols rust-analyzer writes (it writes no relationship), and
+/// how many impl symbols named no single own implementer and trait. A trait of
+/// another package, such as `Mul<Self>` from `core`, is among those.
+fn derived_implements(index: &Index, own: &BTreeSet<(String, String)>) -> (BTreeSet<Fact>, usize) {
+    let mut symbols = BTreeSet::new();
+    for document in index
+        .documents
+        .iter()
+        .filter(|d| !leaves_root(&d.relative_path))
+    {
+        symbols.extend(
+            document
+                .occurrences
+                .iter()
+                .filter(|o| o.symbol_roles & DEFINITION_ROLE != 0)
+                .map(|o| o.symbol.as_str()),
+        );
+        symbols.extend(document.symbols.iter().map(|i| i.symbol.as_str()));
+    }
+    let mut types: BTreeMap<(&str, &str, &str), BTreeSet<&str>> = BTreeMap::new();
+    for symbol in &symbols {
+        if let Some((parts, (name, _))) =
+            split_symbol(symbol).and_then(|p| type_name(p.descriptors).map(|n| (p, n)))
+        {
+            types
+                .entry((parts.manager, parts.package, name))
+                .or_default()
+                .insert(symbol);
+        }
+    }
+    let mut facts = BTreeSet::new();
+    let mut unresolved = BTreeSet::new();
+    for symbol in &symbols {
+        let Some(parts) = split_symbol(symbol) else {
+            continue;
+        };
+        let Some((implementer, the_trait)) = impl_header(parts.descriptors) else {
+            if parts.descriptors.contains("impl#[") {
+                unresolved.insert(*symbol);
+            }
+            continue;
+        };
+        let find = |name: &str| match types.get(&(parts.manager, parts.package, name)) {
+            Some(found) if found.len() == 1 => found.iter().next().copied(),
+            _ => None,
+        };
+        match (find(implementer), find(the_trait)) {
+            (Some(i), Some(t)) => {
+                facts.insert(Fact::new(
+                    normalise(i, own),
+                    "code/implements",
+                    normalise(t, own),
+                ));
+            }
+            _ => {
+                unresolved.insert(*symbol);
+            }
+        }
+    }
+    (facts, unresolved.len())
 }
 
 /// What one ingest needs: the store, the version, which repo and commit the
@@ -349,9 +458,16 @@ pub struct Request<'a> {
 }
 
 /// The provenance of one load, as the six values of `load/<repo>@<at>`.
-fn load_facts(request: &Request<'_>, version: Version, index: &Index, sha256: &str) -> Vec<Fact> {
+fn load_facts(
+    request: &Request<'_>,
+    version: Version,
+    index: &Index,
+    sha256: &str,
+    derived: bool,
+) -> Vec<Fact> {
     let entity = format!("load/{}@{}", request.repo, version.get());
     let tool = &index.metadata.tool_info;
+    let grade_implements = derived.then_some(("prov/grade_implements", DERIVED_GRADE));
     [
         ("prov/repo", request.repo),
         ("prov/commit", request.commit),
@@ -361,6 +477,7 @@ fn load_facts(request: &Request<'_>, version: Version, index: &Index, sha256: &s
         ("prov/grade", "compiler"),
     ]
     .into_iter()
+    .chain(grade_implements)
     .map(|(attribute, value)| Fact::new(&entity, attribute, value))
     .collect()
 }
@@ -809,6 +926,7 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
     let (index, sha256) = read_index_bytes(request.index)?;
     check_healthy(request, &index)?;
     let (facts, mut report) = facts_from_index(request.repo, &index);
+    let derived = report.derived_implements > 0;
     let mut facts = facts;
     facts.extend(names_dep_facts(request.repo, request.checkout)?);
     super::store_path::ensure_default_parent(request.db)?;
@@ -831,7 +949,7 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
                 .filter(|f| belongs_to(f, request.repo, &packages) && !facts.contains(f))
                 .collect();
             let mut asserted: Vec<Fact> = facts.iter().cloned().collect();
-            asserted.extend(load_facts(request, version, &index, &sha256));
+            asserted.extend(load_facts(request, version, &index, &sha256, derived));
             (stale, asserted)
         },
     )?;
