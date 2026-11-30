@@ -371,13 +371,37 @@ fn type_name(descriptors: &str) -> Option<(&str, &str)> {
     is_identifier(name).then_some((name, prefix))
 }
 
+/// One bracketed name at the start of `text`, and what follows its `]`.
+/// rust-analyzer backtick-quotes a name that holds special characters
+/// (`` `[u8; 4]` ``, `` `Mul<Self>` ``), and a `]` inside the quotes does not
+/// close the bracket. A doubled backtick inside the quotes is one backtick. The
+/// name is returned as written, quotes included.
+fn bracketed(text: &str) -> Option<(&str, &str)> {
+    let body = text.strip_prefix('[')?;
+    let end = if body.starts_with('`') {
+        let mut at = 1;
+        loop {
+            let close = at + body[at..].find('`')?;
+            if body[close + 1..].starts_with('`') {
+                at = close + 2;
+            } else {
+                break close + 1;
+            }
+        }
+    } else {
+        0
+    };
+    let close = end + body[end..].find(']')?;
+    Some((&body[..close], &body[close + 1..]))
+}
+
 /// The two bracketed names of a trait-impl symbol's descriptors, as
 /// rust-analyzer writes them: `circle/impl#[Circle][Shape]area().` gives
 /// `("Circle", "Shape")`. An inherent impl has one bracket, so it gives `None`.
 fn impl_header(descriptors: &str) -> Option<(&str, &str)> {
-    let rest = &descriptors[descriptors.find("impl#[")? + "impl#[".len()..];
-    let (implementer, rest) = rest.split_once(']')?;
-    let (the_trait, _) = rest.strip_prefix('[')?.split_once(']')?;
+    let rest = &descriptors[descriptors.find("impl#")? + "impl#".len()..];
+    let (implementer, rest) = bracketed(rest)?;
+    let (the_trait, _) = bracketed(rest)?;
     Some((implementer, the_trait))
 }
 
