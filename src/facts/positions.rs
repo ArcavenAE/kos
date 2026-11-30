@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
     PRIMARY KEY (repo, path, symbol, n)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS occurrences_symbol ON occurrences (symbol);
+CREATE INDEX IF NOT EXISTS occurrences_enclosing ON occurrences (enclosing);
 CREATE TABLE IF NOT EXISTS position_loads (
     repo      TEXT PRIMARY KEY,
     version   INTEGER NOT NULL,
@@ -236,13 +237,23 @@ impl FactStore {
         Ok((version, facts, written))
     }
 
-    fn has_position_tables(&self) -> Result<bool> {
+    pub(super) fn has_position_tables(&self) -> Result<bool> {
         let found: i64 = self.conn.query_row(
             "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'occurrences'",
             [],
             |row| row.get(0),
         )?;
         Ok(found > 0)
+    }
+
+    /// Whether the store has the index `callees` reads the table by. One
+    /// gains it at its next load.
+    pub(super) fn has_enclosing_index(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'occurrences_enclosing')",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     /// Whether the store holds any position.

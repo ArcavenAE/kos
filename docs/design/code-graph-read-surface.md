@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-892, I-893)
-**Status:** item 2 is built; the rest is design. Requirements are tagged `[P]`
+**Status:** items 2 and 3 are built; the rest is design. Requirements are tagged `[P]`
 (provisional). Director ruled R1, R2, R3 and R5 on 2026-11-30; R4 is with the
 operator (section 9).
 **Tickets:** one flat ticket per item, with edges where order is real (section 8).
@@ -90,18 +90,55 @@ for what it covers, says what it does not cover, and needs no follow-up read.
   load churns at most 15 percent of occurrences; store bytes at most 5x, ingest
   wall time at most 3x and peak RSS at most 3x. The figures are read before the
   storage code merges and go in its PR. This is a one-time decision rule, not a
-  CI check.
+  CI check. The same PR also bounded the rows a load changes at twice the new
+  position rows in the changed files plus the number of those files, which on
+  marvel's 30-file commit `5bf9077c` is 13,466 (2 x 6,718 + 30); 6,505 changed.
 
 ## 3. Callers, callees and impact (item 3)
 
 - `[P]` `callers X`: the enclosing symbols of X's references that are functions
-  or methods. `callees X`: the inverse.
-- `[P]` A transitive walk takes a depth bound and an output budget, and says
-  when either cut it short.
-- `[P]` `impact X` joins callers, implementers (and, for an interface method,
-  the methods that implement it) and the test files within the walk. This is
-  the "what does a change to X touch" verb.
+  or methods, by the last descriptor's suffix (`).`). SCIP marks no calls, and
+  the first line says so, with the users the filter left out; `--all` lists
+  every kind. A reference that sits in no definition is counted, not listed.
+- `[P]` `callees X`: what is named inside X, under the same rule for X. Each row
+  prints its kind.
+- `[P]` The walk is breadth first over the positions table, one statement per
+  frontier element in key order, each symbol listed once at its shortest
+  distance. Depth defaults to 1 (`impact`: 2) and is at most 5. Rows default to
+  200. `--work` caps the occurrences read, definitions included. The trailer
+  names every limit that fired (depth, rows, work, positions) and says
+  `complete` only when none did. Callees uses an index on the enclosing column,
+  which a store gains at its next load; until then it scans the table and says
+  so in a note.
+- `[P]` The work cap, as the architect's proposal, revised after the measured
+  load; not a party vote: "The work cap is the smallest round number at which no
+  walk on the measured load is cut, provided the slowest walk at that cap stays
+  under 2 seconds. If it does not, the cap is the largest round number under
+  which every walk answers within 2 seconds." On marvel at `cd536da1` the
+  largest walk reads 38,233 occurrences and the slowest of the largest walks,
+  the ones timed, takes 0.50 s, so the cap is 40,000. The value is set by the
+  rule once; no test or CI check asserts it.
+- `[P]` Dispatch: an index that writes method-level implements relationships
+  (scip-go does, and names an interface method as a term, `Iface#Method.`) lets
+  `callers T#M().` also list the users of each interface method it implements,
+  one hop, marked `via`; `--direct` leaves them out. Callers of an interface
+  method do not fan out to its implementers, which the trailer counts.
+  `callees` marks a call to an interface method with its implementer count. An
+  index with no such relationships (rust-analyzer today) is named on the first
+  line, and its answer is the direct one.
+- `[P]` `impact X` prints the count of each group first: users, users through an
+  interface, implementers, test files. Rows follow by quota (20, 10 and 5, what
+  one group leaves passing to the next), each cut group ending `+<n> more`, and
+  the test files as a list. Go test files are `_test.go`. Rust tests inside
+  source files are a stated gap; no test role is stored.
+- `[P]` The version rule is `refs`'s (item 2). Where a repo's positions do not
+  answer, `callers` lists its `code/references` documents without positions and
+  does not walk through it. No fact says what a definition references, so
+  `callees` prints no rows for that repo and names it in a note. No verb
+  refuses for want of positions.
 - It depends on item 2, because callers need the enclosing symbol.
+- Not built here: a stored symbol kind, and a hand-checked ground truth for
+  `impact` before any pass threshold.
 
 ## 4. Names an agent already holds (item 4)
 
