@@ -17,7 +17,7 @@ One agent per task. Both arms were asked the same question about a checkout of o
 - Arm A, grep: `grep`, `find`, `cat`, `sed` and reading files. No `gopls`, `go`, `kos`, `guru` or other compiler or language-server tool.
 - Arm B, graph: the same tools, plus the `kos facts refs` and `kos facts impls` commands, described in a note the agent reads first (`kos-note.md` for marvel, `kos-note-td.md` for ThreeDoors). The note names a fact store built from the exact commit under test.
 
-The task files are in `tasks/`. They contain the variable `${KG}` where the original run had an absolute scratch path. Set `KG` to a folder you own and render a task with `sed "s#\${KG}#$KG#g" tasks/A-refs2-DaemonStop-1.md`. The repository checkouts go in `$KG/marvel` and `$KG/r-ThreeDoors/src`, the fact stores in `$KG/facts.db` and `$KG/r-ThreeDoors/facts.db`, and the answers in `$KG/ans`, `$KG/ans2` and `$KG/ans3`.
+The answer keys were made with `gopls`; the commands and positions for each key are in [method-notes.md](method-notes.md). The task files are in `tasks/`. They contain the variable `${KG}` where the original run had an absolute scratch path. Set `KG` to a folder you own and render a task with `sed "s#\${KG}#$KG#g" tasks/A-refs2-DaemonStop-1.md`. The repository checkouts go in `$KG/marvel` and `$KG/r-ThreeDoors/src`, the fact stores in `$KG/facts.db` and `$KG/r-ThreeDoors/facts.db`, and the answers in `$KG/ans`, `$KG/ans2` and `$KG/ans3`.
 
 ## Rounds
 
@@ -27,7 +27,7 @@ The task files are in `tasks/`. They contain the variable `${KG}` where the orig
 | 2 | marvel, same commit | 6 method names: DaemonStop, KeeperClose, ManagerDelete, SupervisorStart, TmuxInstanceKill, WatchClose | 2 |
 | 3 | ThreeDoors, `7c1876ae77c7be2d6c199089eb0750fde942bd37` | 4 methods: HealthViewUpdate, MilestoneCheckerLoad, SearchViewUpdate, TaskValidate | 2 |
 
-Fact stores were built with the kos build `alpha-20261128-165425-d7e6357` and `scip-go` 0.2.7, by the recipe in [docs/scip-ingest/indexing-recipe.md](../scip-ingest/indexing-recipe.md). `index-more.sh` is the loop that built the stores for the other repositories (ThreeDoors, director, sideshow, kos). One further private repository was indexed with the same loop; it is not part of this kit and its lines are removed.
+Fact stores were built with the kos build `alpha-20261128-165425-d7e6357` and `scip-go` 0.2.7, by the recipe in [docs/scip-ingest/indexing-recipe.md](../scip-ingest/indexing-recipe.md). `index-more.sh` is the loop that built the stores for the other repositories (ThreeDoors, director, sideshow, usher, kos). The source copies and fact stores themselves are not part of this kit.
 
 ## How answers were scored
 
@@ -39,9 +39,8 @@ An answer is correct when the set of its non-empty lines equals the set of lines
 
 ## Gaps in this kit
 
-- The answer keys were produced with `gopls`. The commands were not recorded, so the keys cannot be regenerated from this kit. Each key is a plain file and can be checked by hand.
-- The Round 1 task text was not kept. The answers, keys and usage rows survive, and the Round 1 question names are in `truth/` (the `refs-` and `impl-` files), but the exact wording given to the agents is not. Rounds 2 and 3 task files are complete.
-- The harness and model that ran the agents are not recorded in these files.
+- The agents' model was `sonnet`; the exact model identifier and the harness version were not recorded ([method-notes.md](method-notes.md)).
+- The Round 1 task files were not saved as files. [method-notes.md](method-notes.md) gives the prompt text and the per-kind wording, but the exact wording of each of the eight questions was not kept beyond what it quotes. Rounds 2 and 3 task files are complete.
 - The fact-store build for marvel is not in `index-more.sh`; it followed the same recipe.
 
 ## Contents
@@ -50,6 +49,7 @@ An answer is correct when the set of its non-empty lines equals the set of lines
 - `truth/`: the 18 answer keys.
 - `answers/round1`, `round2`, `round3`: the 16, 24 and 16 raw answers, named `<arm>-<question>[-<run>].txt`.
 - `usage/`: the three usage tables and the baseline.
+- `method-notes.md`: the `gopls` commands behind each answer key, the Round 1 prompts, and what is known of the agents.
 - `kos-note.md`, `kos-note-td.md`: what the graph arm read first.
 - `index-more.sh`: building the fact stores.
 - `score.py`, `expected.tsv`: the scorer and the figures it is checked against.

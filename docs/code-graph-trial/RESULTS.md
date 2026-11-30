@@ -9,7 +9,7 @@ On the three rounds below, the graph arm answered as accurately as the grep arm 
 | grep | 8 of 8 |
 | graph | 7 of 8 |
 
-The graph arm's miss is `impl-Adapter`: its answer listed 10 of the 13 implementing entries and left out `internal/session/launch_placement_test.go:13`, `internal/session/secrets_by_file_test.go:98` and `internal/session/token_file_test.go:40`. The three missing entries are all test files in one package. The files do not say why.
+The graph arm's miss is `impl-Adapter`: its answer listed 10 of the 13 implementing entries and left out `internal/session/launch_placement_test.go:13`, `internal/session/secrets_by_file_test.go:98` and `internal/session/token_file_test.go:40`. The three missing entries are all test files in one package. The known cause is in the indexer and not in kos: `scip-go` drops implementers that sit in test files of another package (upstream [scip-code/scip-go#312](https://github.com/scip-code/scip-go/pull/312), open at the time of writing, about a fallback when `types.Implements` fails across test-variant universes). A later check on another host reports that one `scip-go` run per package, merged, gives 13 of 13 and 10 of 10 for the `Adapter` and `Driver` interface questions. That check is not part of this kit and was not rerun here.
 
 ## Round 2: marvel, 6 method names, 2 runs each (12 runs per arm)
 
@@ -42,5 +42,5 @@ Working tokens are total tokens minus 87,422, the total of an agent that only re
 - That the saving holds on other repositories, other languages or other question types. Both repositories are Go, and every question asks for references to one symbol or implementers of one interface.
 - The cost of building and keeping a fact store. The usage figures count the agent's runs only, not the indexing step.
 - That the order of runs or the choice of questions did not favor one arm. The files do not record the run order.
-- That the keys are right. They were produced with `gopls`, but the commands were not recorded (see the gaps in the README).
+- That the keys are right. They were produced with `gopls` (commands in [method-notes.md](method-notes.md)) and were not checked by a second tool.
 - Anything about the Round 1 working tokens and time as a result. They are printed by the scorer from single runs, and no figure was reported for them.
