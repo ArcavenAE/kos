@@ -5,9 +5,10 @@
 #
 # usage: scripts/scip-go-index.sh <checkout> <new output directory>
 #
-# SCIP_GO names the indexer binary; the default is `scip-go` on PATH, and it
-# must be v0.2.10 or later. The output directory must be outside the checkout
-# and hold no earlier index.
+# SCIP_GO names the indexer binary; the default is `scip-go` on PATH. It must
+# be v0.2.10 or later: an older one, or one whose `--version` output cannot be
+# read, is refused. The output directory must be outside the checkout and hold
+# no earlier index.
 #
 # scip-go runs three ways and index.scip is the three outputs concatenated,
 # which protobuf reads as one index. One run alone misses implementers: it
@@ -25,6 +26,21 @@ die() {
 [[ $# -eq 2 ]] || die "usage: scip-go-index.sh <checkout> <new output directory>"
 scip_go=${SCIP_GO:-scip-go}
 command -v "$scip_go" >/dev/null || die "no indexer at \`$scip_go\` (set SCIP_GO)"
+
+# Before v0.2.10 the runs per package add method references under a second
+# spelling, and nothing later reports it. `scip-go --version` prints the bare
+# version, for example 0.2.10.
+version=$("$scip_go" --version </dev/null) ||
+  die "cannot read the version of \`$scip_go\`: \`--version\` failed; v0.2.10 or later is needed"
+pattern='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
+[[ $version =~ $pattern ]] ||
+  die "cannot read the version of \`$scip_go\`: \`--version\` printed \"$version\"; v0.2.10 or later is needed"
+major=$((10#${BASH_REMATCH[1]}))
+minor=$((10#${BASH_REMATCH[2]}))
+patch=$((10#${BASH_REMATCH[3]}))
+((major > 0 || minor > 2 || (minor == 2 && patch >= 10))) ||
+  die "\`$scip_go\` is v$version; v0.2.10 or later is needed"
+
 checkout=$(cd "$1" && pwd -P)
 mkdir -p "$2"
 out=$(cd "$2" && pwd -P)

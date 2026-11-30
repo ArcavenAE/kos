@@ -81,6 +81,8 @@ struct Doc {
     path: String,
     defs: Vec<String>,
     refs: Vec<String>,
+    /// Occurrences placed at a stated line and column, after `defs` and `refs`.
+    placed: Vec<Occurrence>,
     implements: Vec<(String, String)>,
 }
 
@@ -89,6 +91,7 @@ fn doc(path: &str) -> Doc {
         path: path.to_string(),
         defs: Vec::new(),
         refs: Vec::new(),
+        placed: Vec::new(),
         implements: Vec::new(),
     }
 }
@@ -100,6 +103,14 @@ impl Doc {
     }
     fn reference(mut self, symbol: &str) -> Self {
         self.refs.push(symbol.to_string());
+        self
+    }
+    fn at(mut self, symbol: &str, roles: i32, line: i32, col: i32) -> Self {
+        let mut o = Occurrence::new();
+        o.symbol = symbol.to_string();
+        o.symbol_roles = roles;
+        o.range = vec![line, col, col + 3];
+        self.placed.push(o);
         self
     }
     fn implements(mut self, symbol: &str, target: &str) -> Self {
@@ -126,6 +137,7 @@ fn index(tool: &str, tool_version: &str, docs: Vec<Doc>) -> Index {
         for (i, symbol) in d.refs.iter().enumerate() {
             out.occurrences.push(occurrence(symbol, 0, 100 + i));
         }
+        out.occurrences.extend(d.placed);
         for (symbol, target) in d.implements {
             let mut info = SymbolInformation::new();
             info.symbol = symbol;
@@ -1845,4 +1857,310 @@ fn one_implements_fact_seen_in_two_out_of_root_documents_is_counted_once() {
         "two documents state one relationship, which is one distinct fact; stdout: {}",
         out.stdout
     );
+}
+
+// ---------------------------------------------- occurrences (aae-orc-l00v9)
+
+/// A Go index of `repo`: `main` defined at line 2 of `main.go`, `Run` defined
+/// at line 1 of `pkg/a.go` when it is listed, and one reference to `Run` in
+/// `main.go` at each `(line, column)` of `calls`, in the order given.
+fn calls_index(repo: &str, with_pkg: bool, shift: i32, calls: &[(i32, i32)]) -> Index {
+    let module = format!("github.com/x/{repo}");
+    let main_sym = go(&module, "v1.2.3", &format!("`{module}`/main()."));
+    let run_sym = go(&module, "v1.2.3", &format!("`{module}/pkg`/Run()."));
+    let mut main = doc("main.go").at(&main_sym, DEFINITION, 2 + shift, 5);
+    for (line, col) in calls {
+        main = main.at(&run_sym, 0, line + shift, *col);
+    }
+    if !with_pkg {
+        main = main.at(&run_sym, DEFINITION, 40 + shift, 5);
+    }
+    let mut docs = vec![main];
+    if with_pkg {
+        docs.push(doc("pkg/a.go").at(&run_sym, DEFINITION, 1, 5));
+    }
+    index("scip-go", "0.2.7", docs)
+}
+
+/// The symbol of `Run` in `repo`, as the store holds it.
+fn run_symbol(repo: &str) -> String {
+    go(
+        &format!("github.com/x/{repo}"),
+        ".",
+        &format!("`github.com/x/{repo}/pkg`/Run()."),
+    )
+}
+
+/// One row of the positions table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Row {
+    /// `(repo, path, symbol, n)`
+    key: (String, String, String, i64),
+    line: i64,
+    col: i64,
+    def: bool,
+    enclosing: Option<String>,
+}
+
+impl World {
+    fn load_go(&self, repo: &str, at: i64, idx: &Index, checkout: &Path) -> Out {
+        let out = self.ingest(repo, &format!("c{at}"), at, idx, GO_LOG_OK, checkout);
+        accepted(&out);
+        out
+    }
+
+    /// The position rows the store holds, in key order; none when it has no
+    /// positions table.
+    fn positions(&self) -> Vec<Row> {
+        let conn = rusqlite::Connection::open(self.db()).unwrap();
+        let there: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = 'occurrences'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        if there == 0 {
+            return Vec::new();
+        }
+        let mut stmt = conn
+            .prepare(
+                "SELECT repo, path, symbol, n, line, col, def, enclosing FROM occurrences
+                 ORDER BY repo, path, symbol, n",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok(Row {
+                key: (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?),
+                line: r.get(4)?,
+                col: r.get(5)?,
+                def: r.get(6)?,
+                enclosing: r.get(7)?,
+            })
+        })
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect()
+    }
+
+    /// The position rows of `repo`.
+    fn positions_of(&self, repo: &str) -> Vec<Row> {
+        let mut rows = self.positions();
+        rows.retain(|r| r.key.0 == repo);
+        rows
+    }
+
+    /// The facts at `at` whose entity is an occurrence: positions are not facts.
+    fn occurrence_facts_at(&self, at: i64) -> BTreeSet<Triple> {
+        self.facts_at(&self.db(), at)
+            .into_iter()
+            .filter(|(e, _, _)| e.starts_with("occ/"))
+            .collect()
+    }
+
+    /// The rows `refs --json` prints for `query` at `at`, without the trailer.
+    fn reference_rows(&self, at: i64, query: &str) -> Vec<Value> {
+        let out = kos(&[
+            "facts",
+            "refs",
+            "--db",
+            &s(&self.db()),
+            "--at",
+            &at.to_string(),
+            "--json",
+            query,
+        ]);
+        assert_eq!(out.code, 0, "refs failed: {}", out.stderr);
+        let mut rows: Vec<Value> = out
+            .stdout
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        rows.pop();
+        rows.retain(|r| r["role"] == "ref");
+        rows
+    }
+}
+
+// 18
+#[test]
+fn occ_key_survives_a_line_insert() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    let calls = [(5, 1), (9, 1)];
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &calls), &co);
+    let before = w.positions();
+    w.load_go("kos", 2, &calls_index("kos", true, 1, &calls), &co);
+
+    assert_eq!(before.len(), 4, "four occurrences: {before:?}");
+    // The shift moves every line of main.go and none of pkg/a.go.
+    let moved: Vec<Row> = before
+        .into_iter()
+        .map(|mut r| {
+            if r.key.1 == "main.go" {
+                r.line += 1;
+            }
+            r
+        })
+        .collect();
+    assert_eq!(
+        w.positions(),
+        moved,
+        "the same keys, and only the line differs"
+    );
+}
+
+// 19
+#[test]
+fn ordinal_is_source_order_not_index_order() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    // Listed backwards, two of them on one line.
+    let calls = [(9, 1), (5, 8), (5, 1)];
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &calls), &co);
+
+    let places: Vec<(i64, i64, i64)> = w
+        .positions()
+        .into_iter()
+        .filter(|r| r.key.1 == "main.go" && r.key.2 == run_symbol("kos"))
+        .map(|r| (r.key.3, r.line, r.col))
+        .collect();
+    assert_eq!(places, vec![(0, 5, 1), (1, 5, 8), (2, 9, 1)]);
+}
+
+// 20
+#[test]
+fn removed_occurrence_is_retracted() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    w.load_go(
+        "kos",
+        1,
+        &calls_index("kos", true, 0, &[(5, 1), (9, 1)]),
+        &co,
+    );
+    w.load_go("kos", 2, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+
+    assert_eq!(w.reference_rows(2, "Run().").len(), 1, "one row at 2");
+    // The positions of 1 are gone: the facts of 1 still answer, and say so.
+    let at1 = kos(&["facts", "refs", "--db", &s(&w.db()), "--at", "1", "Run()."]);
+    assert_eq!(at1.code, 0, "stderr: {}", at1.stderr);
+    let lines: Vec<&str> = at1.stdout.lines().collect();
+    assert!(
+        lines[0].ends_with(", 2 documents without positions"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        &lines[1..3],
+        &[
+            "kos:pkg/a.go\tdef\twithout positions",
+            "kos:main.go\tref\twithout positions",
+        ]
+    );
+    assert!(
+        lines[3..]
+            .iter()
+            .any(|l| l.starts_with("note: ") && l.contains("version 2")),
+        "{lines:?}"
+    );
+}
+
+// 21
+#[test]
+fn idempotent_reload_asserts_and_retracts_zero_by_attribute() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    let idx = calls_index("kos", true, 0, &[(5, 1), (9, 1)]);
+    w.load_go("kos", 1, &idx, &co);
+    let first = w.positions();
+    let again = w.load_go("kos", 2, &idx, &co);
+
+    assert_eq!(first.len(), 4, "one row per occurrence: {first:?}");
+    assert_eq!(w.positions(), first, "the same index changes no row");
+    assert!(
+        again.stdout.contains("positions: written=0 removed=0"),
+        "{:?}",
+        again.stdout
+    );
+    let changed: Vec<(String, Triple)> = w
+        .diff(&w.db(), 1, 2)
+        .into_iter()
+        .filter(|(_, (e, _, _))| !e.starts_with("load/"))
+        .collect();
+    assert_eq!(changed, vec![], "the same index changes no fact");
+    assert!(
+        again.stdout.contains("and ended 0 for"),
+        "{:?}",
+        again.stdout
+    );
+    assert_eq!(w.occurrence_facts_at(2), BTreeSet::new());
+}
+
+// 22
+#[test]
+fn removed_document_retracts_all_its_occurrences() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+    let of_the_document = || {
+        w.positions()
+            .into_iter()
+            .filter(|r| r.key.1 == "pkg/a.go")
+            .count()
+    };
+    assert_eq!(of_the_document(), 1, "one occurrence in pkg/a.go");
+    let smaller = w.checkout(
+        "kos-smaller",
+        &[("go.mod", "module x\n"), ("main.go", "package main\n")],
+    );
+    w.load_go("kos", 2, &calls_index("kos", false, 0, &[(5, 1)]), &smaller);
+    assert_eq!(of_the_document(), 0, "none once the document is gone");
+}
+
+// 23
+#[test]
+fn reload_of_one_repo_leaves_other_repos_live() {
+    let w = World::new();
+    let kos_co = w.go_checkout("kos");
+    let other_co = w.go_checkout("kos2");
+    let two = [(5, 1), (9, 1)];
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &two), &kos_co);
+    w.load_go("kos2", 2, &calls_index("kos2", true, 0, &two), &other_co);
+    let other = w.positions_of("kos2");
+    w.load_go("kos", 3, &calls_index("kos", true, 0, &[(5, 1)]), &kos_co);
+
+    assert_eq!(other.len(), 4, "kos2 holds four occurrences: {other:?}");
+    assert_eq!(w.positions_of("kos2"), other, "and keeps them");
+    assert_eq!(w.positions_of("kos").len(), 3, "kos loses the one it lost");
+}
+
+// 27, fallback 01M8NDS3XA
+#[test]
+fn a_failed_write_keeps_the_old_facts_and_the_old_positions() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    w.load_go("kos", 1, &calls_index("kos", true, 0, &[(5, 1)]), &co);
+    let positions = w.positions();
+    assert_eq!(positions.len(), 3, "positions are written: {positions:?}");
+    let facts = w.export(&w.db());
+
+    // Fail on a position the second load adds: a second call, at line 9.
+    let conn = rusqlite::Connection::open(w.db()).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_on_position BEFORE INSERT ON occurrences WHEN NEW.line = 9
+         BEGIN SELECT RAISE(ABORT, 'forced failure'); END;",
+    )
+    .unwrap();
+    drop(conn);
+    let out = w.ingest(
+        "kos",
+        "c2",
+        2,
+        &calls_index("kos", true, 0, &[(5, 1), (9, 1)]),
+        GO_LOG_OK,
+        &co,
+    );
+    assert_ne!(out.code, 0, "the forced failure surfaces: {}", out.stdout);
+    assert_eq!(w.positions(), positions, "no position changed");
+    assert_eq!(w.export(&w.db()), facts, "and no fact");
 }

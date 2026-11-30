@@ -404,7 +404,8 @@ enum FactsAction {
         json: bool,
     },
 
-    /// Print the documents that reference a symbol, as the store holds at --at
+    /// Print where a symbol is defined and referenced, one row per occurrence,
+    /// as the store holds at --at
     Refs {
         /// The fact store file; without it, the default store for this checkout's
         /// origin remote (see `kos facts where`)
@@ -415,14 +416,20 @@ enum FactsAction {
         #[arg(long)]
         at: Option<i64>,
 
-        /// Output JSONL: one object per result, then a trailer with the
-        /// resolved name, the version, the count and whether it was cut short
+        /// Output JSONL: one object per occurrence, then a trailer with the
+        /// resolved name, the version, the commit, the counts, whether it was
+        /// cut short, and notes
         #[arg(long)]
         json: bool,
 
         /// Show at most this many results; 0 means no cap
         #[arg(long, default_value_t = 200)]
         limit: usize,
+
+        /// A clone of the indexed repo: each row then carries its source line,
+        /// read from the commit that was indexed, not from the working tree
+        #[arg(long)]
+        checkout: Option<PathBuf>,
 
         /// The symbol, whole or its tail after a space or `/` (for example `FactStore#traverse().`)
         query: String,
@@ -1018,14 +1025,27 @@ fn main() -> anyhow::Result<()> {
                 at,
                 json,
                 limit,
+                checkout,
                 query,
-            } => kos::facts::cli::refs(&kos::facts::cli::ReadArgs {
-                db: &db_or_default(db, std::env::current_dir)?,
-                query: &query,
-                at,
-                json,
-                limit,
-            })?,
+            } => {
+                // A verb that takes --checkout resolves its default store from that
+                // checkout, as ingest-scip and where do; otherwise from the working
+                // directory, and only when --db is absent.
+                let db = db_or_default(db, || match &checkout {
+                    Some(c) => Ok(c.clone()),
+                    None => std::env::current_dir(),
+                })?;
+                kos::facts::cli::refs(
+                    &kos::facts::cli::ReadArgs {
+                        db: &db,
+                        query: &query,
+                        at,
+                        json,
+                        limit,
+                    },
+                    checkout.as_deref(),
+                )?;
+            }
             FactsAction::Impls {
                 db,
                 at,
