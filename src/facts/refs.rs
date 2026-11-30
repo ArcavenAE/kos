@@ -4,8 +4,13 @@
 //! A row names the file and line, whether it defines or references the symbol,
 //! and the definition it sits in. With `--checkout`, it also carries the source
 //! line, read from the git object at the commit the row's repo was indexed at,
-//! never from the working tree, and never stored. What the answer cannot say is
-//! written as a note.
+//! never from the working tree, and never stored.
+//!
+//! Positions are kept for each repo's latest load. Where a repo's positions do
+//! not answer the version read, and for documents that never had any, the
+//! `code/` facts answer: the document is a row `without positions`, counted in
+//! the first line, so a zero is never read alone. What else the answer cannot
+//! say is written as a note.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufWriter, Write};
@@ -18,11 +23,11 @@ use super::read::{REFS, read_version, resolve};
 use super::{FactStore, Version};
 use crate::error::Result;
 
-/// One occurrence, with lines and columns as the answer prints them, 1-based.
+/// One row: an occurrence, with its line and column as the answer prints them
+/// (1-based), or a document that names the symbol and has no position here.
 struct Row {
     document: String,
-    line: u64,
-    col: u64,
+    at: Option<(u64, u64)>,
     is_definition: bool,
     enclosing: Option<String>,
 }
@@ -40,57 +45,47 @@ impl Row {
     }
 }
 
-/// The one value of `a` on `e`.
-fn value(store: &FactStore, e: &str, a: &str, version: Version) -> Result<Option<String>> {
-    Ok(store.values_of(e, a, version)?.into_iter().next())
+fn repo_of(document: &str) -> &str {
+    document.split_once(':').map_or(document, |(repo, _)| repo)
 }
 
-/// The row of the occurrence `entity` of `symbol`, or `None` for facts that do
-/// not make one.
-fn row_of(store: &FactStore, entity: &str, symbol: &str, version: Version) -> Result<Option<Row>> {
-    // `occ/<repo>:<path>:<symbol>:<n>`: the symbol is known, so what stands
-    // before it is the document.
-    let document = entity
-        .strip_prefix("occ/")
-        .and_then(|rest| rest.rsplit_once(':'))
-        .and_then(|(rest, _rank)| rest.strip_suffix(symbol))
-        .and_then(|rest| rest.strip_suffix(':'));
-    let one_based = |a: &str| -> Result<Option<u64>> {
-        Ok(value(store, entity, a, version)?
-            .and_then(|v| v.parse::<u64>().ok())
-            .map(|n| n.saturating_add(1)))
-    };
-    let (Some(document), Some(line), Some(col), Some(role)) = (
-        document,
-        one_based("occ/line")?,
-        one_based("occ/col")?,
-        value(store, entity, "occ/role", version)?,
-    ) else {
-        return Ok(None);
-    };
-    Ok(Some(Row {
-        document: document.to_string(),
-        line,
-        col,
-        is_definition: role == "def",
-        enclosing: value(store, entity, "occ/in", version)?,
-    }))
-}
-
-/// The commit of the latest load of `repo` at or before `version`.
-fn commit_of(store: &FactStore, repo: &str, version: Version) -> Result<Option<String>> {
-    let latest = store
+/// The version of the latest load of `repo` at or before `version`.
+fn load_version(store: &FactStore, repo: &str, version: Version) -> Result<Option<i64>> {
+    Ok(store
         .entities_with("prov/repo", repo, version)?
-        .into_iter()
-        .filter_map(|e| {
-            let at: i64 = e.rsplit_once('@')?.1.parse().ok()?;
-            Some((at, e))
-        })
-        .max();
-    match latest {
-        Some((_, load)) => value(store, &load, "prov/commit", version),
-        None => Ok(None),
-    }
+        .iter()
+        .filter_map(|e| e.rsplit_once('@')?.1.parse().ok())
+        .max())
+}
+
+/// Whether a repo's positions answer the version read.
+enum Positions {
+    /// They do, and are of this commit.
+    Of(String),
+    /// The repo has none.
+    None,
+    /// It has some, which do not: the note says why.
+    Not(String),
+}
+
+fn positions_at(store: &FactStore, repo: &str, version: Version) -> Result<Positions> {
+    let Some(load) = store.position_load(repo)? else {
+        return Ok(Positions::None);
+    };
+    let why = if load.version > version.get() {
+        Some(format!("later than version {}", version.get()))
+    } else {
+        load_version(store, repo, version)?
+            .filter(|&latest| latest > load.version)
+            .map(|latest| format!("older than its load at version {latest}"))
+    };
+    Ok(match why {
+        None => Positions::Of(load.commit),
+        Some(why) => Positions::Not(format!(
+            "positions of {repo} are from version {}, {why}: its documents are listed without positions",
+            load.version
+        )),
+    })
 }
 
 /// Source lines read from the git objects of one checkout.
@@ -182,35 +177,80 @@ fn counted(n: usize, noun: &str) -> String {
 /// Everything one answer says.
 struct Answer {
     rows: Vec<Row>,
-    /// The documents that name the symbol and hold no occurrence of it.
+    /// The commit of each repo that has a positioned row.
+    commits: BTreeMap<String, String>,
+    /// The documents listed without positions.
     unplaced: usize,
     has_definition_fact: bool,
+    notes: BTreeSet<String>,
 }
 
 fn gather(store: &FactStore, symbol: &str, version: Version) -> Result<Answer> {
+    let defining = store.entities_with("code/defines", symbol, version)?;
+    let referencing = store.entities_with("code/references", symbol, version)?;
+    let positions = store.positions_of(symbol)?;
+    let mut repos: BTreeMap<String, Positions> = BTreeMap::new();
+    let named = defining.iter().chain(&referencing).map(|d| repo_of(d));
+    for repo in named.chain(positions.iter().map(|(repo, _)| repo.as_str())) {
+        if !repos.contains_key(repo) {
+            repos.insert(repo.to_string(), positions_at(store, repo, version)?);
+        }
+    }
+
     let mut rows = Vec::new();
-    for entity in store.entities_with("occ/symbol", symbol, version)? {
-        rows.extend(row_of(store, &entity, symbol, version)?);
+    let mut commits = BTreeMap::new();
+    for (repo, p) in positions {
+        let Some(Positions::Of(commit)) = repos.get(&repo) else {
+            continue;
+        };
+        commits.insert(repo.clone(), commit.clone());
+        rows.push(Row {
+            document: format!("{repo}:{}", p.path),
+            at: Some((u64::from(p.line) + 1, u64::from(p.col) + 1)),
+            is_definition: p.definition,
+            enclosing: p.enclosing,
+        });
+    }
+
+    let placed: BTreeSet<String> = rows.iter().map(|r| r.document.clone()).collect();
+    let mut notes = BTreeSet::new();
+    let mut unplaced = BTreeSet::new();
+    let mut never = BTreeSet::new();
+    for (documents, is_definition) in [(&defining, true), (&referencing, false)] {
+        for document in documents.iter().filter(|d| !placed.contains(*d)) {
+            match repos.get(repo_of(document)) {
+                Some(Positions::Not(why)) => {
+                    notes.insert(why.clone());
+                }
+                _ => {
+                    never.insert(document);
+                }
+            }
+            unplaced.insert(document);
+            rows.push(Row {
+                document: document.clone(),
+                at: None,
+                is_definition,
+                enclosing: None,
+            });
+        }
+    }
+    if !never.is_empty() {
+        let have = if never.len() == 1 { "has" } else { "have" };
+        notes.insert(format!(
+            "{} {have} no recorded positions: `kos facts ingest-scip` records them when it loads the repo again",
+            counted(never.len(), "document")
+        ));
     }
     rows.sort_by(|a, b| {
-        (!a.is_definition, &a.document, a.line, a.col).cmp(&(
-            !b.is_definition,
-            &b.document,
-            b.line,
-            b.col,
-        ))
+        (!a.is_definition, &a.document, a.at).cmp(&(!b.is_definition, &b.document, b.at))
     });
-    let defining = store.entities_with("code/defines", symbol, version)?;
-    let has_definition_fact = !defining.is_empty();
-    let mut unplaced: BTreeSet<String> = defining.into_iter().collect();
-    unplaced.extend(store.entities_with("code/references", symbol, version)?);
-    for row in &rows {
-        unplaced.remove(&row.document);
-    }
     Ok(Answer {
         rows,
+        commits,
         unplaced: unplaced.len(),
-        has_definition_fact,
+        has_definition_fact: !defining.is_empty(),
+        notes,
     })
 }
 
@@ -221,19 +261,21 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
     let mut checkout = checkout.map(Checkout::open).transpose()?;
     let Answer {
         rows,
+        commits,
         unplaced,
         has_definition_fact,
+        mut notes,
     } = gather(&store, &symbol, version)?;
 
     let count = rows.len();
-    let defs = rows.iter().filter(|r| r.is_definition).count();
-    let lines = rows
-        .iter()
-        .map(|r| (&r.document, r.line))
+    let positioned = || rows.iter().filter(|r| r.at.is_some());
+    let occurrences = positioned().count();
+    let defs = positioned().filter(|r| r.is_definition).count();
+    let lines = positioned()
+        .map(|r| (&r.document, r.at.map(|(line, _)| line)))
         .collect::<BTreeSet<_>>()
         .len();
-    let files = rows
-        .iter()
+    let files = positioned()
         .map(|r| &r.document)
         .collect::<BTreeSet<_>>()
         .len();
@@ -245,61 +287,43 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
     };
     let truncated = shown < count;
 
-    let mut commits: BTreeMap<&str, Option<String>> = BTreeMap::new();
-    for row in &rows {
-        let repo = row.repo_and_path().0;
-        if !commits.contains_key(repo) {
-            commits.insert(repo, commit_of(&store, repo, version)?);
-        }
-    }
     // One repo: its commit. Several: each as `<repo>@<commit>`.
     let commit = match commits.len() {
-        1 => commits.values().next().cloned().flatten(),
-        _ => {
-            let each: Vec<String> = commits
+        0 => None,
+        1 => commits.values().next().cloned(),
+        _ => Some(
+            commits
                 .iter()
-                .filter_map(|(repo, c)| c.as_ref().map(|c| format!("{repo}@{c}")))
-                .collect();
-            (!each.is_empty()).then(|| each.join(", "))
-        }
+                .map(|(repo, c)| format!("{repo}@{c}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
     };
 
-    let mut notes: BTreeSet<String> = BTreeSet::new();
     let mut sources: Vec<Option<String>> = Vec::with_capacity(shown);
     for row in &rows[..shown] {
         let (repo, path) = row.repo_and_path();
-        let source = match (checkout.as_mut(), commits.get(repo).cloned().flatten()) {
-            (None, _) => None,
-            (Some(_), None) => {
-                notes.insert(format!(
-                    "no commit is recorded for {repo}, so its rows have no source line"
-                ));
-                None
-            }
-            (Some(checkout), Some(commit)) => match checkout.line(&commit, path, row.line)? {
-                Ok(text) => Some(text),
-                Err(why) => {
-                    notes.insert(why);
-                    None
+        let source = match (checkout.as_mut(), row.at, commits.get(repo)) {
+            (Some(checkout), Some((line, _)), Some(commit)) => {
+                match checkout.line(commit, path, line)? {
+                    Ok(text) => Some(text),
+                    Err(why) => {
+                        notes.insert(why);
+                        None
+                    }
                 }
-            },
+            }
+            _ => None,
         };
         sources.push(source);
     }
-    if checkout.is_none() && count > 0 {
+    if checkout.is_none() && occurrences > 0 {
         notes.insert(
             "no source lines: --checkout <path> reads them from the indexed commit".to_string(),
         );
     }
     if defs == 0 && !has_definition_fact {
         notes.insert("no definition of this symbol in the store".to_string());
-    }
-    if unplaced > 0 {
-        let have = if unplaced == 1 { "has" } else { "have" };
-        notes.insert(format!(
-            "{} {have} no recorded positions: `kos facts ingest-scip` records them when it loads the repo again",
-            counted(unplaced, "document")
-        ));
     }
 
     let mut w = BufWriter::new(io::stdout().lock());
@@ -310,8 +334,8 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
                 "{}",
                 json!({
                     REFS.item: row.document,
-                    "line": row.line,
-                    "col": row.col,
+                    "line": row.at.map(|(line, _)| line),
+                    "col": row.at.map(|(_, col)| col),
                     "role": row.role(),
                     "enclosing": row.enclosing,
                     "source": source,
@@ -327,12 +351,18 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
         trailer.insert("commit".into(), Value::from(commit));
         trailer.insert("defs".into(), Value::from(defs));
         trailer.insert("lines".into(), Value::from(lines));
+        trailer.insert("without_positions".into(), Value::from(unplaced));
         trailer.insert("notes".into(), json!(notes));
         writeln!(w, "{}", Value::Object(trailer))?;
         w.flush()?;
         return Ok(());
     }
     let commit = commit.map_or_else(String::new, |c| format!(", commit {}", escape(&c)));
+    let without = if unplaced > 0 {
+        format!(", {} without positions", counted(unplaced, "document"))
+    } else {
+        String::new()
+    };
     let showing = if truncated {
         format!(", showing {shown}")
     } else {
@@ -340,28 +370,29 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
     };
     writeln!(
         w,
-        "{} {} at version {}{commit}: {} on {} in {}, {}{showing}",
+        "{} {} at version {}{commit}: {} on {} in {}, {}{without}{showing}",
         REFS.noun,
         escape(&symbol),
         version.get(),
-        counted(count, "occurrence"),
+        counted(occurrences, "occurrence"),
         counted(lines, "line"),
         counted(files, "file"),
         counted(defs, "def"),
     )?;
     for (row, source) in rows.iter().zip(&sources) {
-        write!(
-            w,
-            "{}:{}\t{}\t{}",
-            escape(&row.document),
-            row.line,
-            row.role(),
-            row.enclosing.as_deref().map_or("-".to_string(), escape),
-        )?;
-        if let Some(source) = source {
-            write!(w, "\t{}", escape(source.trim()))?;
+        let document = escape(&row.document);
+        let role = row.role();
+        match row.at {
+            Some((line, _)) => {
+                let enclosing = row.enclosing.as_deref().map_or("-".to_string(), escape);
+                write!(w, "{document}:{line}\t{role}\t{enclosing}")?;
+                if let Some(source) = source {
+                    write!(w, "\t{}", escape(source.trim()))?;
+                }
+                writeln!(w)?;
+            }
+            None => writeln!(w, "{document}\t{role}\twithout positions")?,
         }
-        writeln!(w)?;
     }
     for note in &notes {
         writeln!(w, "note: {}", escape(note))?;

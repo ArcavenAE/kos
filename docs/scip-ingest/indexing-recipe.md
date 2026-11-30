@@ -161,10 +161,21 @@ note: <what the answer does not hold>
 - A symbol defined outside the repos in the store has no `def` row.
 - Lines and columns are counted from 1. A column is in the units the index
   counts in.
+- Positions are kept for each repo's latest load only. They are not facts:
+  `as-of`, `diff`, `export` and `import` do not carry them, and `export` and
+  `diff` say so. Building a store by exporting and importing another leaves it
+  without positions.
+- Where a repo's positions do not answer the version read (an `--at` before its
+  latest load, or a load by an earlier kos since), and for documents that never
+  had positions, the `code/` facts answer instead: each document is a row
+  `<repo>:<path>`, `def` or `ref`, `without positions`. The count line then ends
+  `<n> documents without positions`, and a note says why.
 - `--json` writes one object per row (`document`, `line`, `col`, `role`,
-  `enclosing`, `source`, the source line exact) and a trailer with the query, the
-  symbol, the version, `count`, `lines`, `defs`, `commit` (`<repo>@<sha>` for
-  each when the rows come from several repos), `truncated` and `notes`.
-- A store loaded by an earlier kos holds no positions. `refs` then counts the
-  documents in a note; `ingest-scip` records positions when it loads the repo
-  again.
+  `enclosing`, `source`, the source line exact; the first two and the last two
+  are null in a row without positions) and a trailer with the query, the symbol,
+  the version, `count` (the rows), `lines` and `defs` (of rows with positions),
+  `without_positions`, `commit` (`<repo>@<sha>` for each when the rows come from
+  several repos), `truncated` and `notes`.
+
+`ingest-scip` prints `positions: written=<n> removed=<n>`: the position rows the
+load inserted or updated, and those it removed.

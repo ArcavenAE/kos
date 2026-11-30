@@ -134,6 +134,10 @@ pub fn ingest_scip(args: &IngestScip<'_>) -> Result<()> {
         report.local_symbols,
         report.local_facts
     );
+    println!(
+        "positions: written={} removed={}",
+        report.positions_written, report.positions_removed
+    );
     Ok(())
 }
 
@@ -211,6 +215,9 @@ fn export_inner(db: &Path, out: Option<&Path>) -> Result<()> {
             store.export_jsonl(&mut w)?;
             w.flush()?;
         }
+    }
+    if store.has_positions()? {
+        eprintln!("note: positions are not exported");
     }
     Ok(())
 }
@@ -295,6 +302,9 @@ fn diff_inner(db: &Path, from: i64, to: i64, json: bool) -> Result<()> {
         }
     }
     w.flush()?;
+    if store.has_positions()? {
+        eprintln!("note: positions are not compared by diff");
+    }
     Ok(())
 }
 

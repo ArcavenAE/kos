@@ -1,20 +1,18 @@
-//! The occurrence facts of an index (aae-orc-l00v9): where each symbol is
-//! named, and inside which definition.
+//! The positions an index gives (aae-orc-l00v9): where each symbol is named,
+//! and inside which definition.
 //!
-//! One occurrence is the entity `occ/<repo>:<path>:<symbol>:<n>`, where `n` is
-//! the 0-based rank of that symbol's occurrences in that file in source order
-//! (line, then column), never in index order. `occ/symbol`, `occ/line`,
-//! `occ/col` and `occ/role` (`def` or `ref`) are its values, with lines and
-//! columns 0-based as the index holds them, so a line moved by an edit above it
-//! changes `occ/line` alone.
+//! Each occurrence is known by its path, its symbol and `n`, the 0-based rank
+//! of that symbol's occurrences in that file in source order (line, then
+//! column), never in index order. Lines and columns stay 0-based as the index
+//! holds them, so a line moved by an edit above it changes the line alone.
 //!
 //! A position is one occurrence. An index may list one file more than once
 //! (the scip-go recipe concatenates its passes), so the documents of a path
 //! are read together.
 //!
-//! `occ/in` is the innermost non-local definition whose own enclosing range
-//! holds the occurrence. A definition never encloses itself, equal ranges pick
-//! the smaller symbol, and when nothing encloses, no `occ/in` fact is written.
+//! The enclosing symbol is the innermost non-local definition whose own
+//! enclosing range holds the occurrence. A definition never encloses itself,
+//! equal ranges pick the smaller symbol, and nothing may enclose.
 //! A reference's own `enclosing_range` is its nearest syntax node, not its
 //! function (scip.proto v0.10.0), so it is not read.
 
@@ -24,20 +22,21 @@ use scip::symbol::is_local_symbol;
 use scip::types::occurrence::{Typed_enclosing_range, Typed_range};
 use scip::types::{Index, MultiLineRange, Occurrence, SingleLineRange};
 
-use super::{DEFINITION_ROLE, Fact, leaves_root, normalise};
+use super::{DEFINITION_ROLE, leaves_root, normalise};
+use crate::facts::Position;
 
 /// A line and a column, 0-based.
-type Position = (i32, i32);
+type Point = (i32, i32);
 
 /// A source range, its end excluded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Span {
-    start: Position,
-    end: Position,
+    start: Point,
+    end: Point,
 }
 
 impl Span {
-    fn holds(&self, at: Position) -> bool {
+    fn holds(&self, at: Point) -> bool {
         self.start <= at && at < self.end
     }
 
@@ -107,13 +106,13 @@ fn enclosing_range_of(o: &Occurrence) -> Option<Span> {
 #[derive(Default)]
 struct File {
     /// `(position, symbol)` to whether any listing there is a definition.
-    sites: BTreeMap<(Position, String), bool>,
+    sites: BTreeMap<(Point, String), bool>,
     definitions: BTreeSet<(Span, String)>,
 }
 
 impl File {
-    /// The facts of this file's occurrences, under `<repo>:<path>`.
-    fn facts(&self, document: &str, facts: &mut BTreeSet<Fact>) {
+    /// The positions of this file's occurrences.
+    fn positions(&self, path: &str, positions: &mut Vec<Position>) {
         // By start, then the wider range first, then the larger symbol first,
         // so that the last one opened is the innermost, and of equal ranges
         // the smaller symbol.
@@ -126,39 +125,36 @@ impl File {
         });
         let mut waiting = waiting.into_iter().peekable();
         let mut open: Vec<&(Span, String)> = Vec::new();
-        let mut ranks: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut ranks: BTreeMap<&str, u32> = BTreeMap::new();
         // `sites` iterates in source order.
-        for ((position, symbol), &is_definition) in &self.sites {
-            while let Some(next) = waiting.next_if(|(span, _)| span.start <= *position) {
+        for ((point, symbol), &definition) in &self.sites {
+            while let Some(next) = waiting.next_if(|(span, _)| span.start <= *point) {
                 open.push(next);
             }
-            open.retain(|(span, _)| span.holds(*position));
+            open.retain(|(span, _)| span.holds(*point));
             let enclosing = open
                 .iter()
                 .rev()
-                .find(|(_, outer)| !(is_definition && outer == symbol));
+                .find(|(_, outer)| !(definition && outer == symbol));
             let rank = ranks.entry(symbol).or_insert(0);
-            let entity = format!("occ/{document}:{symbol}:{rank}");
+            positions.push(Position {
+                path: path.to_string(),
+                symbol: symbol.clone(),
+                n: *rank,
+                // A well-formed range starts at or above zero.
+                line: point.0.unsigned_abs(),
+                col: point.1.unsigned_abs(),
+                definition,
+                enclosing: enclosing.map(|(_, outer)| outer.clone()),
+            });
             *rank += 1;
-            let role = if is_definition { "def" } else { "ref" };
-            facts.insert(Fact::new(&entity, "occ/symbol", symbol));
-            facts.insert(Fact::new(&entity, "occ/line", position.0.to_string()));
-            facts.insert(Fact::new(&entity, "occ/col", position.1.to_string()));
-            facts.insert(Fact::new(&entity, "occ/role", role));
-            if let Some((_, outer)) = enclosing {
-                facts.insert(Fact::new(&entity, "occ/in", outer));
-            }
         }
     }
 }
 
-/// The occurrence facts of every global symbol in a document under the repo
-/// root. An occurrence with no readable range has no position, so none.
-pub(super) fn facts_of(
-    repo: &str,
-    index: &Index,
-    own: &BTreeSet<(String, String)>,
-) -> BTreeSet<Fact> {
+/// The positions of every global symbol in a document under the repo root. An
+/// occurrence with no readable range has no position.
+pub(super) fn positions_of(index: &Index, own: &BTreeSet<(String, String)>) -> Vec<Position> {
     let mut files: BTreeMap<&str, File> = BTreeMap::new();
     for document in &index.documents {
         if leaves_root(&document.relative_path) {
@@ -180,9 +176,9 @@ pub(super) fn facts_of(
             *file.sites.entry((range.start, symbol)).or_insert(false) |= is_definition;
         }
     }
-    let mut facts = BTreeSet::new();
+    let mut positions = Vec::new();
     for (path, file) in &files {
-        file.facts(&format!("{repo}:{path}"), &mut facts);
+        file.positions(path, &mut positions);
     }
-    facts
+    positions
 }

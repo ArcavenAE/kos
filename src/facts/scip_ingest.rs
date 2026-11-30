@@ -2,20 +2,22 @@
 //! `_kos/probes/brief-scip-ingest-build.md`, SI-1 to SI-4, SI-6 to SI-9, SI-11).
 //!
 //! The ingest decodes an index file an indexer already wrote and writes only
-//! through `FactStore`. Five fact shapes come out of it:
+//! through `FactStore`. Four fact shapes come out of it:
 //!
 //! - `code/defines (document, symbol)`: an occurrence with the definition role.
 //! - `code/references (document, symbol)`: any other occurrence.
 //! - `code/implements (symbol, symbol)`: a relationship marked as an
 //!   implementation.
 //! - `code/depends_on (repo, package)`: each external package a symbol names.
-//! - `occ/...`: each occurrence of a global symbol, with its position, its role
-//!   and the definition it sits in (the `occurrences` module).
 //!
 //! A document entity is `<repo>:<path>`, so the same path in two repos is two
 //! entities. A repo's own version inside a symbol is replaced by `.`, so a
 //! version bump does not end and restart every own fact. Documents whose path
 //! leaves the repo root, and local symbols, are skipped and counted.
+//!
+//! It also reads where each global symbol occurs, with the definition each
+//! occurrence sits in (the `occurrences` module). Those positions are not
+//! facts: a load replaces its repo's rows in the store's side table.
 //!
 //! A load also writes provenance and ends what the index no longer holds:
 //!
@@ -98,7 +100,7 @@ use scip::symbol::is_local_symbol;
 use scip::types::Index;
 use sha2::{Digest, Sha256};
 
-use super::{Fact, FactStore, Version};
+use super::{Fact, FactStore, RepoPositions, Version};
 use crate::error::{KosError, Result};
 
 mod occurrences;
@@ -122,6 +124,10 @@ pub struct Report {
     pub local_symbols: usize,
     /// Distinct facts the skipped local items would have made.
     pub local_facts: usize,
+    /// Position rows inserted or updated.
+    pub positions_written: usize,
+    /// Position rows this repo held that the index no longer does.
+    pub positions_removed: usize,
 }
 
 fn refuse(message: impl Into<String>) -> KosError {
@@ -318,7 +324,6 @@ pub fn facts_from_index(repo: &str, index: &Index) -> (BTreeSet<Fact>, Report) {
     for package in packages {
         facts.insert(Fact::new(repo, "code/depends_on", package));
     }
-    facts.extend(occurrences::facts_of(repo, index, &own));
     report.out_of_root_facts = out_of_root.len();
     report.local_facts = local.len();
     (facts, report)
@@ -356,19 +361,13 @@ fn load_facts(request: &Request<'_>, index: &Index, sha256: &str) -> Vec<Fact> {
     .collect()
 }
 
-/// Whether `fact` belongs to `repo`: its documents, occurrences and
-/// dependencies by name, and its implementation facts by the packages the repo
-/// defines.
+/// Whether `fact` belongs to `repo`: its documents and dependencies by name,
+/// and its implementation facts by the packages the repo defines.
 fn belongs_to(fact: &Fact, repo: &str, packages: &BTreeSet<(String, String)>) -> bool {
     match fact.a.as_str() {
         "code/defines" | "code/references" => fact
             .e
             .strip_prefix(repo)
-            .is_some_and(|rest| rest.starts_with(':')),
-        "occ/symbol" | "occ/line" | "occ/col" | "occ/role" | "occ/in" => fact
-            .e
-            .strip_prefix("occ/")
-            .and_then(|rest| rest.strip_prefix(repo))
             .is_some_and(|rest| rest.starts_with(':')),
         "code/depends_on" => fact.e == repo,
         "kos/names-dep" => fact
@@ -822,8 +821,20 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
     // One transaction: a failed write keeps none of the load.
     let mut asserted: Vec<Fact> = facts.into_iter().collect();
     asserted.extend(load_facts(request, &index, &sha256));
-    let done = store.apply(version, &stale, &asserted)?;
+    let positions = occurrences::positions_of(&index, &own_packages(&index));
+    let (done, written) = store.apply_load(
+        version,
+        &stale,
+        &asserted,
+        &RepoPositions {
+            repo: request.repo,
+            commit: request.commit,
+            occurrences: &positions,
+        },
+    )?;
     report.ended = done.retracted;
     report.added = done.asserted;
+    report.positions_written = written.written;
+    report.positions_removed = written.removed;
     Ok(report)
 }
