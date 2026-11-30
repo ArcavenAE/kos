@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-895)
-**Status:** design only, nothing built. Every requirement is provisional (`[P]`) until director rules. Rulings needed are in section 7.
+**Status:** design only, nothing built. Requirements are tagged `[P]` (provisional). Director ruled R-rs-host, R-rs-grade and R-cosign on 2026-11-30; R-py is with the operator (section 7).
 **Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `e92ce23c` (build chain B), section 7. This record plans that section; it does not change it.
 **Builds on:** the store and staleness design for aae-orc-hypo3 (`docs/design/code-graph-store-and-staleness.md`, on its own branch), whose tickets T-store, T-ingest and T-build this plan depends on.
 **Method:** a 5ptdd party, rounds 3 and 4 of one party, closed by a forced vote with no open split. The record is on kinu, under the orchestrator's `_bmad-output/party-mode/kos-code-graph-i895-5ptdd-2026-11-30/` (tally in `round-4/tally-81dfr.md`).
@@ -37,7 +37,7 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 - `[P]` The cause check runs no indexer on a fleet host. A manual-dispatch CI job in kos, on ubuntu with rust-analyzer and rust-src at 1.99.1 and at stable, indexes a two-file trait fixture. It counts all relationships in the raw index against the `is_implementation` ones, and saves the index bytes as a golden fixture. It separates "rust-analyzer writes none" from "kos drops them". The same job also runs `tests/fixtures/go-impls/check.sh`, which no CI runs today.
 - `[P]` Source order after the check:
   1. the ingest reads whatever relationship rust-analyzer does write;
-  2. otherwise, derive implementers from trait-impl symbols;
+  2. otherwise, derive implementers from trait-impl symbols. Derived implementers are not compiler grade: they carry their own lower `prov/grade`, and the completeness statement names it (R-rs-grade, ruled). If T-rs-check shows the indexer can emit them, that path is compiler grade and wins;
   3. otherwise, use the trait reference in the impl header, which needs positions (aae-orc-l00v9);
   4. last, a syntactic source at a lower grade (a later question after R5).
 
@@ -45,13 +45,14 @@ A repository the graph cannot index returns nothing, and an agent then cannot te
 
 - `[P]` Design the health check and the binding now, and build them only after director names a repository that needs Python (ruling R-py). No fleet host runs npm, pip or uv. A test asserts that no build or fetch script calls them.
 - `[P]` Health: the ingest gains a `scip-python` check beside the two that exist. Every tracked `.py` file needs a document, and the index must name an external standard-library symbol, as `names_std` does for Rust. The package name to check is not yet known.
-- `[P]` Binding. The indexed repository's own workflow, on push to its default branch, writes `index.scip` and a predicate `{repo, commit, indexer, indexer_version, index_sha256}`. It signs the predicate as a keyless cosign attestation over the index bytes, with the identity pinned to that workflow at `refs/heads/<default>`. A bundle is required for a scip-python load. kos refuses before writing unless every comparison below holds:
+- `[P]` Binding. The indexed repository's own workflow, on push to its default branch, writes `index.scip` and a predicate `{repo, commit, indexer, indexer_version, index_sha256}`. It writes a GitHub artifact attestation over the index bytes, with the predicate as a custom predicate type (R-cosign, ruled: no cosign install; `gh attestation verify`, which is on every host and already verifies marvel and kos releases). A bundle is required for a scip-python load. kos refuses before writing unless every comparison below holds:
   - the predicate `index_sha256` equals the digest of the index bytes;
   - the predicate `commit` equals `--commit` and equals the certificate's workflow sha;
   - the predicate `repo` equals the certificate's repo, and both equal the `owner/repo` of the origin kos resolves itself (hypo3 section 2), never the `--repo` flag;
   - the predicate `indexer` and `indexer_version` equal the index's `tool_info`;
   - the commit is the checkout's HEAD (hypo3 T-ingest).
-- `[P]` cosign sits behind a Verifier trait, with a fake in tests, after the shape of sideshow's release check (not its code). Two more `prov/` values record the bundle's sha256 and the signer identity.
+- `[P]` The check is `gh attestation verify <index> --bundle <bundle> --repo <owner/repo> --signer-workflow <owner/repo>/<workflow path> --source-digest <commit> --source-ref refs/heads/<default> --predicate-type <the custom type> --format json`, with `--custom-trusted-root` where the host must verify offline. Each flag binds one comparison above: the subject digest binds the bytes (and the `tool_info` inside them), `--repo` the repo, `--signer-workflow` the workflow, and `--source-digest` the commit. kos then reads the predicate from the JSON output and compares the indexer and its version. Read from `gh attestation verify --help` (gh 2.104.0); no run was made. The architect finds nothing missing, so no cosign request goes to the operator. The trusted root file needs refreshing; how often is a build question for T-py-fetch.
+- `[P]` gh sits behind a Verifier trait, with a fake in tests, after the shape of sideshow's release check (not its code). Two more `prov/` values record the bundle's sha256 and the signer identity.
 - `[P]` Fetched files land under `<cache>/kos/facts/<key>/fetched/<commit>/<run-id>/`, only from the repository that origin names, so a fork never fetches upstream's. The fetch itself is not trusted: the run id in the path is a label, and the binding reads the commit from the signature.
 
 ## 4a. Shell
@@ -72,10 +73,10 @@ Seven flat tickets, with no parent. aae-orc-81dfr keeps its id for Go below the 
 |---|---|---|
 | aae-orc-81dfr | section 2 | hypo3 T-ingest (same file), hypo3 T-build (script test) |
 | T-coverage-count (new) | section 5 | hypo3 T-ingest (same function) |
-| T-rs-check (new) | section 3, the CI job and golden fixture | |
+| T-rs-check (new) | section 3, the CI job and golden fixture (director: build now) | |
 | T-rs-impls (new) | section 3, the source | T-rs-check |
-| T-py-ingest (new) | section 4, health and binding | hypo3 T-store (origin), hypo3 T-ingest; ruling R-py |
-| T-py-fetch (new) | section 4, the fetch | T-py-ingest, hypo3 T-build; ruling R-cosign |
+| T-py-ingest (new) | section 4, health and binding | hypo3 T-store (origin), hypo3 T-ingest; unbuilt until R-py |
+| T-py-fetch (new) | section 4, the fetch | T-py-ingest, hypo3 T-build; unbuilt until R-py |
 
 Three can be PRs now: aae-orc-81dfr, T-coverage-count and T-rs-check. T-rs-impls waits on evidence, and T-py-ingest and T-py-fetch wait on rulings. aae-orc-d4p4h depends on T-coverage-count.
 
@@ -131,13 +132,14 @@ All tests run under `cargo test` with fixture indexes from the existing builder 
 
 **Trial kit.** A round on director, with gopls keys and the kit's set-equality scoring (`docs/code-graph-trial/score.py:54`), can measure 81dfr. It starts with an arm that runs no agent: kos output scored against the keys, at no token cost. This is a diagnostic, not a gate. The kit cannot score Rust or Python, since its keys come from gopls only.
 
-## 7. Rulings needed (director)
+## 7. Rulings (director, 2026-11-30, 01M8NDTQBP)
 
-Each recommendation is valid until 2026-12-14; the architect re-checks it then.
+Director ordered the three buildable tickets built (aae-orc-81dfr, T-coverage-count, T-rs-check).
 
-- **R-py, which repository needs Python indexing.** Recommended: name one before T-py-ingest is built. Until then, design only.
-- **R-cosign, cosign on fleet hosts.** May cosign be installed on fleet hosts, and how is its trusted root kept current offline? Installing it is the operator's act. Recommended: ask with R-py, since only Python needs it.
-- **R-rs-grade, derived implementers.** Do derived implementers share `code/implements` under grade `compiler`? Recommended: decide after T-rs-check.
+- **R-rs-host. Ruled:** "T-rs-check's CI job and golden fixture are enough; no seat re-reads the usher store."
+- **R-rs-grade. Ruled:** "implementers kos derives itself are not compiler grade; they carry their own lower prov/grade and the completeness statement names it. If T-rs-check shows the indexer can emit them, that path is compiler grade and wins."
+- **R-cosign. Ruled:** "no cosign install. Have the design use `gh attestation verify` against the CI-built index's artifact attestation". Section 4 does, and finds nothing missing.
+- **R-py. With the operator.** T-py-ingest and T-py-fetch stay unbuilt until it is ruled.
 - **R5** was ruled by director on 2026-11-30: shell is a stated gap now (#237 section 9).
 - Reported, not ruled here: kinu's toolchain 1.100.0 has no rust-src, and its rust-analyzer shim loops. Both are host matters for the operator.
 
