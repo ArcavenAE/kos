@@ -3,7 +3,7 @@
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-895)
 **Status:** design only, nothing built. Every requirement is provisional (`[P]`) until director rules. Rulings needed are in section 7.
-**Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `d73655db`, section 5. This record plans that section; it does not change it.
+**Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `e92ce23c` (build chain B), section 5. This record plans that section; it does not change it.
 **Method:** a 5ptdd party, closed in two rounds by a forced vote with no open split. The record is on kinu, under the orchestrator's `_bmad-output/party-mode/kos-code-graph-i895-5ptdd-2026-11-30/` (rounds 1 and 2, tally in `round-2/tally-hypo3.md`).
 
 An agent that cannot tell whether a graph answer matches the tree it is working in checks the answer with grep, and that check costs what the graph saved. This record makes the store findable without `--db`, and makes every answer say which commit it describes and which files have moved since.
