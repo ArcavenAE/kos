@@ -1,0 +1,13 @@
+{
+  "run_id": "46361694787",
+  "head_sha": "bc0be0cc373555375424973b6c172d4dc8c17df9",
+  "toolchain": "1.99.1",
+  "rustc_version": "1.99.1",
+  "rust_analyzer_version": "rust-analyzer 1.99.1 (58cf8f9 2026-10-13)",
+  "rust_src_present": true,
+  "index_tool_name": "rust-analyzer",
+  "index_tool_version": "1.99.1 (58cf8f9 2026-10-13)",
+  "total_relationships": 0,
+  "is_implementation": 0,
+  "is_implementation_in_documents": 0
+}
