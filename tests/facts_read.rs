@@ -328,6 +328,7 @@ fn without_at_the_verb_reads_the_latest_version() {
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     let lines = json_lines(&out.stdout);
     assert_eq!(lines.last().unwrap()["at"], 2);
+    assert_eq!(lines.len(), 5, "four occurrences and a trailer: {lines:?}");
     assert_eq!(lines[2]["document"], "kos:src/c.rs");
     assert_eq!(lines.last().unwrap()["commit"], "c2");
 }
