@@ -806,6 +806,7 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
     let (mut facts, mut report) = facts_from_index(request.repo, &index);
     facts.extend(names_dep_facts(request.repo, request.checkout)?);
     let version = Version::new(request.at);
+    super::store_path::ensure_default_parent(request.db)?;
     let mut store = FactStore::open(request.db)?;
 
     let earlier = match store.latest_version()? {
