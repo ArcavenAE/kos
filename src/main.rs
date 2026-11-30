@@ -968,98 +968,98 @@ fn main() -> anyhow::Result<()> {
             }
         }
 
-        Commands::Facts { action } => {
-            let cwd = std::env::current_dir()?;
-            match action {
-                FactsAction::Load { db, at, file } => {
-                    kos::facts::cli::load(&db_or_default(db, &cwd, true)?, at, &file)?
-                }
-                FactsAction::IngestScip {
-                    db,
-                    at,
-                    repo,
-                    commit,
-                    index,
-                    log,
-                    checkout,
-                    golist,
-                } => kos::facts::cli::ingest_scip(&kos::facts::cli::IngestScip {
-                    db: &db_or_default(db, &checkout, true)?,
-                    at,
-                    repo: &repo,
-                    commit: &commit,
-                    index: &index,
-                    log: &log,
-                    checkout: &checkout,
-                    go_list: golist.as_deref(),
-                })?,
-                FactsAction::Import { db, file } => {
-                    kos::facts::cli::import(&db_or_default(db, &cwd, true)?, &file)?
-                }
-                FactsAction::Export { db, out } => {
-                    kos::facts::cli::export(&db_or_default(db, &cwd, false)?, out.as_deref())?
-                }
-                FactsAction::AsOf {
-                    db,
-                    at,
-                    entity,
-                    attribute,
-                    json,
-                } => kos::facts::cli::as_of(
-                    &db_or_default(db, &cwd, false)?,
-                    at,
-                    entity.as_deref(),
-                    attribute.as_deref(),
-                    json,
-                )?,
-                FactsAction::Diff { db, from, to, json } => {
-                    kos::facts::cli::diff(&db_or_default(db, &cwd, false)?, from, to, json)?;
-                }
-                FactsAction::Refs {
-                    db,
-                    at,
-                    json,
-                    limit,
-                    query,
-                } => kos::facts::cli::refs(&kos::facts::cli::ReadArgs {
-                    db: &db_or_default(db, &cwd, false)?,
-                    query: &query,
-                    at,
-                    json,
-                    limit,
-                })?,
-                FactsAction::Impls {
-                    db,
-                    at,
-                    json,
-                    limit,
-                    query,
-                } => kos::facts::cli::impls(&kos::facts::cli::ReadArgs {
-                    db: &db_or_default(db, &cwd, false)?,
-                    query: &query,
-                    at,
-                    json,
-                    limit,
-                })?,
-                FactsAction::Dependents {
-                    db,
-                    at,
-                    json,
-                    limit,
-                    query,
-                } => kos::facts::cli::dependents(&kos::facts::cli::ReadArgs {
-                    db: &db_or_default(db, &cwd, false)?,
-                    query: &query,
-                    at,
-                    json,
-                    limit,
-                })?,
-                FactsAction::Where { checkout, json } => {
-                    let checkout = checkout.unwrap_or_else(|| cwd.clone());
-                    kos::facts::store_path::where_cmd(&checkout, json)?;
-                }
+        Commands::Facts { action } => match action {
+            FactsAction::Load { db, at, file } => {
+                kos::facts::cli::load(&db_or_default(db, std::env::current_dir)?, at, &file)?
             }
-        }
+            FactsAction::IngestScip {
+                db,
+                at,
+                repo,
+                commit,
+                index,
+                log,
+                checkout,
+                golist,
+            } => kos::facts::cli::ingest_scip(&kos::facts::cli::IngestScip {
+                db: &db_or_default(db, || Ok(checkout.clone()))?,
+                at,
+                repo: &repo,
+                commit: &commit,
+                index: &index,
+                log: &log,
+                checkout: &checkout,
+                go_list: golist.as_deref(),
+            })?,
+            FactsAction::Import { db, file } => {
+                kos::facts::cli::import(&db_or_default(db, std::env::current_dir)?, &file)?
+            }
+            FactsAction::Export { db, out } => {
+                kos::facts::cli::export(&db_or_default(db, std::env::current_dir)?, out.as_deref())?
+            }
+            FactsAction::AsOf {
+                db,
+                at,
+                entity,
+                attribute,
+                json,
+            } => kos::facts::cli::as_of(
+                &db_or_default(db, std::env::current_dir)?,
+                at,
+                entity.as_deref(),
+                attribute.as_deref(),
+                json,
+            )?,
+            FactsAction::Diff { db, from, to, json } => {
+                kos::facts::cli::diff(&db_or_default(db, std::env::current_dir)?, from, to, json)?;
+            }
+            FactsAction::Refs {
+                db,
+                at,
+                json,
+                limit,
+                query,
+            } => kos::facts::cli::refs(&kos::facts::cli::ReadArgs {
+                db: &db_or_default(db, std::env::current_dir)?,
+                query: &query,
+                at,
+                json,
+                limit,
+            })?,
+            FactsAction::Impls {
+                db,
+                at,
+                json,
+                limit,
+                query,
+            } => kos::facts::cli::impls(&kos::facts::cli::ReadArgs {
+                db: &db_or_default(db, std::env::current_dir)?,
+                query: &query,
+                at,
+                json,
+                limit,
+            })?,
+            FactsAction::Dependents {
+                db,
+                at,
+                json,
+                limit,
+                query,
+            } => kos::facts::cli::dependents(&kos::facts::cli::ReadArgs {
+                db: &db_or_default(db, std::env::current_dir)?,
+                query: &query,
+                at,
+                json,
+                limit,
+            })?,
+            FactsAction::Where { checkout, json } => {
+                let checkout = match checkout {
+                    Some(c) => c,
+                    None => std::env::current_dir()?,
+                };
+                kos::facts::store_path::where_cmd(&checkout, json)?;
+            }
+        },
 
         Commands::Version => {
             println!("kos {}", env!("KOS_LONG_VERSION"));

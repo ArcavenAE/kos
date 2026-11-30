@@ -28,25 +28,60 @@ pub struct DefaultStore {
 }
 
 /// The store to use: `db` when the caller named one, else the default store
-/// for the checkout at `checkout`. A writer (`create_parent`) also makes the
-/// default store's directory. A named `--db` is returned untouched.
+/// for the checkout `checkout` names. `checkout` runs only when `db` is absent,
+/// so a call that names `--db` never looks at the working directory. A named
+/// `--db` is returned untouched, and nothing is created here: a writer calls
+/// [`ensure_default_parent`] once its input has been checked.
 ///
 /// # Errors
 /// Fails when the default store cannot be resolved, naming `--db` in the hint.
-pub fn db_or_default(db: Option<PathBuf>, checkout: &Path, create_parent: bool) -> Result<PathBuf> {
+pub fn db_or_default(
+    db: Option<PathBuf>,
+    checkout: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> Result<PathBuf> {
     if let Some(db) = db {
         return Ok(db);
     }
-    let store = resolve(checkout)?;
-    if create_parent && let Some(parent) = store.path.parent() {
-        fs::create_dir_all(parent).map_err(|e| {
-            refuse(
-                format!("cannot create {}: {e}", parent.display()),
-                "pass --db to name a store file this kos can write",
-            )
-        })?;
+    let checkout = checkout().map_err(|e| {
+        refuse(
+            format!("cannot read the working directory: {e}"),
+            "pass --db to name the store file",
+        )
+    })?;
+    Ok(resolve(&checkout)?.path)
+}
+
+/// Make the directory of a default store, with mode 0700 on Unix so the symbols
+/// of a private repository are not readable by other users. A path that is not
+/// under the default store root (a `--db` the caller named) is left alone, so
+/// a named `--db` behaves as before. Call it after the input is validated, so a
+/// refused write leaves no directory behind.
+///
+/// # Errors
+/// Fails when the directory cannot be created.
+pub(super) fn ensure_default_parent(db: &Path) -> Result<()> {
+    let Some(root) = dirs_next::cache_dir().map(|c| c.join("kos").join("facts")) else {
+        return Ok(());
+    };
+    let Some(parent) = db.parent() else {
+        return Ok(());
+    };
+    if !db.starts_with(&root) || parent.exists() {
+        return Ok(());
     }
-    Ok(store.path)
+    let mut dirs = fs::DirBuilder::new();
+    dirs.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        dirs.mode(0o700);
+    }
+    dirs.create(parent).map_err(|e| {
+        refuse(
+            format!("cannot create {}: {e}", parent.display()),
+            "pass --db to name a store file this kos can write",
+        )
+    })
 }
 
 /// `kos facts where`: print the default store's path and key. Creates nothing.
@@ -77,7 +112,10 @@ pub fn resolve(checkout: &Path) -> Result<DefaultStore> {
     let url = origin_url(checkout)?;
     let key = normalize_remote(&url).map_err(|why| {
         refuse(
-            format!("cannot name a store from the remote `{url}`: {why}"),
+            format!(
+                "cannot name a store from the remote `{}`: {why}",
+                redact_remote(&url)
+            ),
             "pass --db to name the store file",
         )
     })?;
@@ -160,6 +198,25 @@ fn under(path: &Path, top: &Path) -> bool {
     };
     let full = rest.iter().rev().fold(base, |acc, part| acc.join(part));
     full.starts_with(top)
+}
+
+/// A remote URL as it may be printed: the userinfo (`user`, `user:token` and
+/// the `user@` of the scp form) removed. Every message that names a remote goes
+/// through this, since stderr ends up in transcripts and CI logs.
+fn redact_remote(url: &str) -> String {
+    let (head, rest) = url
+        .split_once("://")
+        .map_or(("", url), |(scheme, rest)| (scheme, rest));
+    let scheme = if head.is_empty() {
+        String::new()
+    } else {
+        format!("{head}://")
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@') {
+        Some(at) => format!("{scheme}{}", &rest[at + 1..]),
+        None => url.to_string(),
+    }
 }
 
 /// The scheme's default port, which the key drops.
@@ -258,6 +315,20 @@ mod tests {
         assert!(normalize_remote("/Users/someone/repo").is_err());
         assert!(normalize_remote("../repo").is_err());
         assert!(normalize_remote("file:///tmp/repo").is_err());
+    }
+
+    #[test]
+    fn a_printed_remote_has_no_userinfo() {
+        for (url, shown) in [
+            ("https://u:tok@github.com/o/r", "https://github.com/o/r"),
+            ("https://tok@github.com/o/r", "https://github.com/o/r"),
+            ("tok@github.com:o/r.git", "github.com:o/r.git"),
+            ("u:tok@github.com:o/r.git", "github.com:o/r.git"),
+            ("https://github.com/o/r", "https://github.com/o/r"),
+            ("/tmp/a@b", "/tmp/a@b"),
+        ] {
+            assert_eq!(redact_remote(url), shown, "{url}");
+        }
     }
 
     #[test]

@@ -89,6 +89,7 @@ fn load_inner(db: &Path, at: i64, file: &Path) -> Result<()> {
     })?;
     // Parse before opening, so a refused file creates no store.
     let harvest = Harvest::parse(&text)?;
+    super::store_path::ensure_default_parent(db)?;
     let mut store = FactStore::open(db)?;
     let added = store.assert_facts(Version::new(at), &harvest.facts)?;
     println!("loaded {added} facts at version {at}");
@@ -166,6 +167,7 @@ fn import_inner(db: &Path, file: &Path) -> Result<()> {
     // Check the whole file against a private in-memory store first, so a
     // refused file creates no store at --db, as `load` does.
     FactStore::open_in_memory()?.import_jsonl(read()?)?;
+    super::store_path::ensure_default_parent(db)?;
     let mut store = FactStore::open(db)?;
     let rows = store.import_jsonl(read()?)?;
     println!("imported {rows} rows");
