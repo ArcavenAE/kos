@@ -3,7 +3,7 @@
 **Date:** 2026-11-30
 **Author:** team arcaven, role architect, on a director commission (I-895)
 **Status:** design only, nothing built. Every requirement is provisional (`[P]`) until director rules. Rulings needed are in section 7.
-**Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `d73655db`, section 6. This record plans that section; it does not change it. This record designs the CLI answer only. An MCP payload waits on ruling R4.
+**Contract:** ArcavenAE/kos#237, `docs/design/code-graph-read-surface.md` at `e92ce23c` (build chain B), section 6. This record plans that section; it does not change it. This record designs the CLI answer only. An MCP payload waits on ruling R4.
 **Builds on:**
 - the store and staleness design for aae-orc-hypo3 (`docs/design/code-graph-store-and-staleness.md`), whose `built` statement this record places in the header;
 - the languages design for aae-orc-81dfr (`docs/design/code-graph-other-languages.md`), whose `prov/implements_count` this record reads.
