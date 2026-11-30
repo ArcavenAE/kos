@@ -8,8 +8,10 @@
 
 The code graph trial (`docs/code-graph-trial/`) found that an agent with
 `kos facts refs` answers "which files use this method" as often correctly as
-one with grep, on 61 percent fewer working tokens. It made the same number of
-tool calls, though, because the graph-arm agents checked the graph with grep.
+one with grep, on 61 percent fewer working tokens in round 2. It took about as
+many turns, though (6.33 against 6.25 in round 2, 6.50 each in round 3). The
+trial's coordinator reports that the graph-arm agents checked the graph's
+answers with grep; the kit records turns, not which tools a run used.
 The aim of this design is that a single call is enough: the answer is complete
 for what it covers, says what it does not cover, and needs no follow-up read.
 
