@@ -303,8 +303,8 @@ impl World {
         root
     }
 
-    /// Commit what the checkout has staged, as the next commit of its history,
-    /// and return the new `HEAD`. The ingest refuses a `--commit` that is not
+    /// Commit what the checkout has staged and every change to a tracked file,
+    /// as the next commit of its history, and return the new `HEAD`. The ingest refuses a `--commit` that is not
     /// the checkout's `HEAD`, so every load commits first and passes the sha.
     fn commit(&self, checkout: &Path, label: &str) -> String {
         self.git(
@@ -312,6 +312,7 @@ impl World {
             &[
                 "commit",
                 "-q",
+                "-a",
                 "--allow-empty",
                 "-m",
                 &format!("fixture {label}"),

@@ -139,13 +139,16 @@ fn git(dir: &Path, key: Option<&Path>, args: &[&str]) -> String {
         .env("HOME", dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .args(["-c", "init.defaultBranch=main"]);
-    if let Some(key) = key {
-        cmd.args([
+        .args([
+            "-c",
+            "init.defaultBranch=main",
             "-c",
             "user.name=kos-test",
             "-c",
             "user.email=kos-test@example.com",
+        ]);
+    if let Some(key) = key {
+        cmd.args([
             "-c",
             "gpg.format=ssh",
             "-c",
@@ -215,7 +218,28 @@ impl World {
         self.dir.path().join("facts.db")
     }
 
+    /// Commit the staged files in the throwaway checkout, unsigned (it has no
+    /// remote and is never pushed), and load `idx` at that commit: the ingest
+    /// refuses a commit that is not the checkout's `HEAD`.
+    fn load_head(&self, at: i64, idx: &Index) {
+        let head = self.fixture_commit(&self.checkout, "fixture");
+        self.load(at, &head, idx);
+    }
+
+    fn fixture_commit(&self, checkout: &Path, message: &str) -> String {
+        git(
+            checkout,
+            None,
+            &["commit", "-q", "--allow-empty", "-m", message],
+        );
+        git(checkout, None, &["rev-parse", "HEAD"])
+    }
+
     fn load(&self, at: i64, commit: &str, idx: &Index) {
+        self.load_from(&self.checkout, at, commit, idx);
+    }
+
+    fn load_from(&self, checkout: &Path, at: i64, commit: &str, idx: &Index) {
         let idx_path = self.dir.path().join(format!("{at}.scip"));
         scip::write_message_to_file(&idx_path, idx.clone()).unwrap();
         let log_path = self.dir.path().join(format!("{at}.log"));
@@ -236,7 +260,7 @@ impl World {
             "--log",
             &s(&log_path),
             "--checkout",
-            &s(&self.checkout),
+            &s(checkout),
         ]);
         assert_eq!(out.code, 0, "ingest-scip failed: {}", out.stderr);
     }
@@ -352,9 +376,8 @@ fn notes(trailer: &Value) -> Vec<String> {
 #[test]
 fn refs_prints_one_row_per_occurrence() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Foo().", 2), reference("Foo().", 9, 1)]),
             doc(
@@ -426,9 +449,8 @@ fn row_carries_line_enclosing_and_source_from_the_indexed_commit() {
 #[test]
 fn two_references_on_one_line_stay_two_rows() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Foo().", 2)]),
             doc(
@@ -455,9 +477,8 @@ fn two_references_on_one_line_stay_two_rows() {
 #[test]
 fn definition_row_present_when_declaring_file_never_references() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Foo().", 2)]),
             doc("b.go", vec![reference("Foo().", 3, 1)]),
@@ -476,9 +497,8 @@ fn definition_row_present_when_declaring_file_never_references() {
 #[test]
 fn definition_row_present_once_beside_references_in_same_file() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc(
                 "a.go",
@@ -508,9 +528,8 @@ fn definition_row_present_once_beside_references_in_same_file() {
 #[test]
 fn every_definition_is_a_row() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Foo().", 2)]),
             doc("b.go", vec![reference("Foo().", 3, 1)]),
@@ -533,9 +552,8 @@ fn every_definition_is_a_row() {
 #[test]
 fn no_definition_in_repo_notes_trailer_and_prints_no_def_row() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Foo().", 2)]),
             doc("b.go", vec![at(EXTERNAL, 0, 3, 1)]),
@@ -565,9 +583,8 @@ fn no_definition_in_repo_notes_trailer_and_prints_no_def_row() {
 #[test]
 fn without_checkout_prints_no_source_column_and_a_trailer_note() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Foo().", 2)]),
             doc("b.go", vec![reference("Foo().", 3, 1)]),
@@ -594,12 +611,22 @@ fn without_checkout_prints_no_source_column_and_a_trailer_note() {
 // 9
 #[test]
 fn missing_commit_in_checkout_prints_position_and_note() {
+    // The store is built from one clone and read from another that lacks the
+    // commit: the ingest refuses a commit its own checkout does not have.
     let w = World::plain();
     w.commit();
-    let absent = "0123456789012345678901234567890123456789";
-    w.load(
+    let built = w.dir.path().join("built-elsewhere");
+    for name in ["a.go", "b.go", "c.go"] {
+        fs::create_dir_all(&built).unwrap();
+        fs::write(built.join(name), "package demo\n").unwrap();
+    }
+    git(&built, None, &["init", "-q"]);
+    git(&built, None, &["add", "."]);
+    let absent = w.fixture_commit(&built, "built elsewhere");
+    w.load_from(
+        &built,
         1,
-        absent,
+        &absent,
         &index(vec![
             doc("a.go", vec![def("Foo().", 2)]),
             doc("b.go", vec![reference("Foo().", 3, 1)]),
@@ -620,7 +647,7 @@ fn missing_commit_in_checkout_prints_position_and_note() {
     assert!(
         notes(&trailer)
             .iter()
-            .any(|n| n.contains(absent) && n.contains("not in the checkout")),
+            .any(|n| n.contains(&absent) && n.contains("not in the checkout")),
         "{trailer}"
     );
 }
@@ -631,9 +658,8 @@ fn missing_commit_in_checkout_prints_position_and_note() {
 #[test]
 fn enclosing_is_innermost_definition_by_enclosing_range() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc(
                 "a.go",
@@ -674,9 +700,8 @@ fn enclosing_reads_typed_range_before_int32_and_ignores_bad_lengths() {
     here.start_character = 4;
     here.end_character = 7;
     moved.set_single_line_range(here);
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc(
                 "a.go",
@@ -707,9 +732,8 @@ fn enclosing_reads_typed_range_before_int32_and_ignores_bad_lengths() {
 #[test]
 fn enclosing_skips_local_symbols() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc(
                 "a.go",
@@ -731,9 +755,8 @@ fn enclosing_skips_local_symbols() {
 #[test]
 fn a_definition_never_encloses_itself_and_ties_pick_the_smaller_symbol() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc(
                 "a.go",
@@ -773,9 +796,8 @@ fn a_definition_never_encloses_itself_and_ties_pick_the_smaller_symbol() {
 #[test]
 fn enclosing_is_dash_and_no_occ_in_fact_when_no_definition_carries_a_range() {
     let w = World::plain();
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![
             doc("a.go", vec![def("Bar().", 0), reference("Foo().", 3, 1)]),
             doc("b.go", vec![def("Foo().", 2)]),
@@ -810,9 +832,8 @@ fn a_document_listed_twice_yields_one_row_per_position() {
     let a = || doc("a.go", vec![def("Foo().", 2), reference("Foo().", 9, 1)]);
     let mut second = a();
     second.occurrences[1] = spanning(second.occurrences[1].clone(), 0, 0);
-    w.load(
+    w.load_head(
         1,
-        "c1",
         &index(vec![a(), second, doc("b.go", vec![]), doc("c.go", vec![])]),
     );
     let (rows, trailer) = w.json(&[], "Foo().");

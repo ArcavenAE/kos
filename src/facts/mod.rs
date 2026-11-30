@@ -230,14 +230,7 @@ impl FactStore {
     /// # Errors
     /// Fails on a SQLite error.
     pub fn facts_as_of(&self, version: Version) -> Result<Vec<Fact>> {
-        self.fact_rows(
-            concat!(
-                "SELECT e, a, v FROM facts WHERE ",
-                live_at!("1"),
-                " ORDER BY e, a, v"
-            ),
-            params![version.0],
-        )
+        facts_in(&self.conn, version)
     }
 
     /// What changed from version `from` to version `to`.
@@ -427,7 +420,25 @@ fn retract_one(tx: &Transaction<'_>, version: Version, fact: &Fact) -> Result<us
     )?)
 }
 
-fn latest_in(conn: &Connection) -> Result<Option<Version>> {
+/// The facts that hold at `version` on `conn`, sorted. A write transaction
+/// reads through here, so what it reads and what it writes are one snapshot.
+pub(super) fn facts_in(conn: &Connection, version: Version) -> Result<Vec<Fact>> {
+    let mut stmt = conn.prepare_cached(concat!(
+        "SELECT e, a, v FROM facts WHERE ",
+        live_at!("1"),
+        " ORDER BY e, a, v"
+    ))?;
+    let rows = stmt.query_map(params![version.0], |row| {
+        Ok(Fact {
+            e: row.get(0)?,
+            a: row.get(1)?,
+            v: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+pub(super) fn latest_in(conn: &Connection) -> Result<Option<Version>> {
     let latest: Option<i64> = conn
         .query_row(
             "SELECT value FROM meta WHERE key = ?1",
