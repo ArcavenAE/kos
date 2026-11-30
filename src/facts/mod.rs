@@ -61,6 +61,7 @@ macro_rules! live_at {
 pub mod cli;
 mod exchange;
 mod read;
+mod refs;
 pub mod scip_ingest;
 mod traverse;
 

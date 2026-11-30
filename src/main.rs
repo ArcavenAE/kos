@@ -396,7 +396,8 @@ enum FactsAction {
         json: bool,
     },
 
-    /// Print the documents that reference a symbol, as the store holds at --at
+    /// Print where a symbol is defined and referenced, one row per occurrence,
+    /// as the store holds at --at
     Refs {
         /// The fact store file
         #[arg(long)]
@@ -406,14 +407,20 @@ enum FactsAction {
         #[arg(long)]
         at: Option<i64>,
 
-        /// Output JSONL: one object per result, then a trailer with the
-        /// resolved name, the version, the count and whether it was cut short
+        /// Output JSONL: one object per occurrence, then a trailer with the
+        /// resolved name, the version, the commit, the counts, whether it was
+        /// cut short, and notes
         #[arg(long)]
         json: bool,
 
         /// Show at most this many results; 0 means no cap
         #[arg(long, default_value_t = 200)]
         limit: usize,
+
+        /// A clone of the indexed repo: each row then carries its source line,
+        /// read from the commit that was indexed, not from the working tree
+        #[arg(long)]
+        checkout: Option<PathBuf>,
 
         /// The symbol, whole or its tail after a space or `/` (for example `FactStore#traverse().`)
         query: String,
@@ -984,14 +991,18 @@ fn main() -> anyhow::Result<()> {
                 at,
                 json,
                 limit,
+                checkout,
                 query,
-            } => kos::facts::cli::refs(&kos::facts::cli::ReadArgs {
-                db: &db,
-                query: &query,
-                at,
-                json,
-                limit,
-            })?,
+            } => kos::facts::cli::refs(
+                &kos::facts::cli::ReadArgs {
+                    db: &db,
+                    query: &query,
+                    at,
+                    json,
+                    limit,
+                },
+                checkout.as_deref(),
+            )?,
             FactsAction::Impls {
                 db,
                 at,

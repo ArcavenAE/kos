@@ -2,13 +2,15 @@
 //! `_kos/probes/brief-scip-ingest-build.md`, SI-1 to SI-4, SI-6 to SI-9, SI-11).
 //!
 //! The ingest decodes an index file an indexer already wrote and writes only
-//! through `FactStore`. Four fact shapes come out of it:
+//! through `FactStore`. Five fact shapes come out of it:
 //!
 //! - `code/defines (document, symbol)`: an occurrence with the definition role.
 //! - `code/references (document, symbol)`: any other occurrence.
 //! - `code/implements (symbol, symbol)`: a relationship marked as an
 //!   implementation.
 //! - `code/depends_on (repo, package)`: each external package a symbol names.
+//! - `occ/...`: each occurrence of a global symbol, with its position, its role
+//!   and the definition it sits in (the `occurrences` module).
 //!
 //! A document entity is `<repo>:<path>`, so the same path in two repos is two
 //! entities. A repo's own version inside a symbol is replaced by `.`, so a
@@ -98,6 +100,8 @@ use sha2::{Digest, Sha256};
 
 use super::{Fact, FactStore, Version};
 use crate::error::{KosError, Result};
+
+mod occurrences;
 
 /// `SymbolRole::Definition`, the bit that makes an occurrence a definition.
 const DEFINITION_ROLE: i32 = 1;
@@ -314,6 +318,7 @@ pub fn facts_from_index(repo: &str, index: &Index) -> (BTreeSet<Fact>, Report) {
     for package in packages {
         facts.insert(Fact::new(repo, "code/depends_on", package));
     }
+    facts.extend(occurrences::facts_of(repo, index, &own));
     report.out_of_root_facts = out_of_root.len();
     report.local_facts = local.len();
     (facts, report)
@@ -351,13 +356,19 @@ fn load_facts(request: &Request<'_>, index: &Index, sha256: &str) -> Vec<Fact> {
     .collect()
 }
 
-/// Whether `fact` belongs to `repo`: its documents and dependencies by name,
-/// and its implementation facts by the packages the repo defines.
+/// Whether `fact` belongs to `repo`: its documents, occurrences and
+/// dependencies by name, and its implementation facts by the packages the repo
+/// defines.
 fn belongs_to(fact: &Fact, repo: &str, packages: &BTreeSet<(String, String)>) -> bool {
     match fact.a.as_str() {
         "code/defines" | "code/references" => fact
             .e
             .strip_prefix(repo)
+            .is_some_and(|rest| rest.starts_with(':')),
+        "occ/symbol" | "occ/line" | "occ/col" | "occ/role" | "occ/in" => fact
+            .e
+            .strip_prefix("occ/")
+            .and_then(|rest| rest.strip_prefix(repo))
             .is_some_and(|rest| rest.starts_with(':')),
         "code/depends_on" => fact.e == repo,
         "kos/names-dep" => fact
