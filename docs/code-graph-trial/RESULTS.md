@@ -66,7 +66,7 @@ The verdict:
 
 Six change tasks on three public repositories (C1 and C2 on marvel, C3 and C4 on ThreeDoors, C5 and C6 on sideshow), 5 runs per arm per item, 60 planned cells and 60 scored runs. All 60 runs passed, in both arms, so passing does not separate them. On code changes, the graph arm's mean working tokens were 4.9 percent higher than the grep arm's (kit mean working tokens: grep 415,290, graph 435,564).
 
-The tables come from the change-round plan (sha256 `a066640556f1634efe24e07e6c1cb9747723ffae4b04520ddb068899149763f7`, not part of this kit), run with seed 20261130 and 10,000 bootstrap replicates, once with the audit exemption below (primary) and once without it (sensitivity). Tokens are counted with fix v4 (below). Columns: `n g/k` is runs for grep and graph, `pass g/k` the pass rate, `R raw` is the graph arm's median total tokens over the grep arm's, and `R working` is the same calculation on working tokens: each arm's median total minus the median of that arm's 3 null runs. The overall R raw is the geometric mean of the per-item ratios. R working is the decision metric, by a ruling of 2026-11-30T04:22:18Z; before that ruling the design named raw tokens. The bootstrap resamples items, then runs within each item, then each arm's null runs. `dP` and `dF` are means over items of a graph-minus-grep difference: `dP` is the difference in pass rate (a run passes when the change builds and its tests pass), and `dF` is the difference in median F1 of the answer set against the answer key (F1 is the harmonic mean of precision and recall).
+The tables come from the change-round plan (sha256 `a066640556f1634efe24e07e6c1cb9747723ffae4b04520ddb068899149763f7`, not part of this kit), run with seed 20261130 and 10,000 bootstrap replicates, once with the audit exemption below (primary) and once without it (sensitivity). Tokens are counted with fix v4 (below). Columns: `n g/k` is runs for grep and graph, `pass g/k` the pass rate, `R raw` is the graph arm's median total tokens over the grep arm's, and `R working` is the same calculation on working tokens: each arm's median total minus the median of that arm's 3 null runs. The overall R raw and R working are geometric means of the per-item ratios. R working is the decision metric, by a ruling of 2026-11-30T04:22:18Z; before that ruling the design named raw tokens. The sign test counts, per item, whether the graph arm's accuracy beat the grep arm's (median F1 in round 4, pass rate in the change round); positive means the graph arm was ahead, ties count as not positive, and p is the one-sided binomial probability of at least that many positives out of all items. `dP` and `dF` are means over items of a graph-minus-grep difference: `dP` is the difference in pass rate (a run passes when the change builds and its tests pass), and `dF` is the difference in median F1 of the answer set against the answer key (F1 is the harmonic mean of precision and recall).
 
 Primary: all 60 runs kept, class-only runs included (excluded by audit: grep 0, graph 0).
 
@@ -103,7 +103,7 @@ Sensitivity: the 7 class-only runs are excluded (grep 5, graph 2).
 Two cautions from review of the sensitivity row:
 
 - It drops more than the audit class. The 5 runs recounted under fix v4 (change-r2-C6-grep-1-a1, change-r2-C2-kos-2-a1, change-r2-C1-grep-2-a1, change-r2-C2-grep-3-a1, change-r2-C1-grep-5-a1) are all among the 7 class-only runs, so the sensitivity row drops every recounted run. It also drops every run that moved a `go test` to the background (6 runs: grep C1-grep-2, C1-grep-4, C1-grep-5, C6-grep-1; graph C1-kos-3, C2-kos-2; all 6 are among the 7). The seventh class-only run, C2-grep-3, read task output files, and the background-test check does not count a backgrounded `go test` for it.
-- One recount moves a cell. C1-grep-2 was stopped by the wall-time cap (1201.1 s, 41 turns). Its end row says 390,288 tokens, which undercounts: the stream carries 5 assistant messages after the last result event, 176,677 tokens. The analysis counts 566,965 (the last result event plus trailing stream tokens). The whole stream totals 560,153. The C1 grep median over 5 runs is 529,143 with either recount (counted values 272,438, 337,898, 529,143, 566,965 and 663,857). With the end-row figure of 390,288 for that run alone, the median would be 390,288, so the recount matters for that cell. The primary row uses the recount.
+- One recount moves a cell. C1-grep-2 had one result event; the run went on after it until the wall cap, and the 5 assistant messages that followed (176,677 tokens) are added from the stream. It was stopped by the wall-time cap (1201.1 s, 41 turns), and its end row says 390,288 tokens, which undercounts. The analysis counts 566,965 (the last result event plus trailing stream tokens). The whole stream totals 560,153. The C1 grep median over 5 runs is 529,143 with either recount (counted values 272,438, 337,898, 529,143, 566,965 and 663,857). With the end-row figure of 390,288 for that run alone, the median would be 390,288, so the recount matters for that cell. The primary row uses the recount.
 
 ### Audit rule and the exempted class
 
@@ -115,7 +115,7 @@ Round 4 has 12 lookup items (Q1 to Q4, Q6 and R1 to R7) on marvel, ThreeDoors an
 
 The headline is the "ruled" column below: decision inconclusive, margin -0.05. After two lookup runs were flagged on a quoted `//`, a ruling at 2026-11-30T06:19Z made the audit ignore tokens made only of slashes and allow `/dev/stdout`, `/dev/stderr` and `/dev/stdin`. It applies forward only, so round 4's ruled exclusions stand. A second ruling added one post hoc row under the current rules (the "current audit rules" column). It does not change the decision.
 
-Table 3, round 4, R7 pair row. The right-hand column is POST HOC: the lookup analysis rerun with the same seed and replicates on a scratch copy, with the audit regenerated under the current rules (analysis b86aa09f against the ruled analysis 623e43ef). The ruled audit and analysis were not touched.
+The round 4 table below, R7 pair row. The right-hand column is POST HOC: the lookup analysis rerun with the same seed and replicates on a scratch copy, with the audit regenerated under the current rules (analysis b86aa09f against the ruled analysis 623e43ef). The ruled audit and analysis were not touched.
 
 | Measure | ruled (R7 pair excluded) | POST HOC: current audit rules (R7 pair in) |
 |---|---|---|
@@ -129,6 +129,8 @@ Table 3, round 4, R7 pair row. The right-hand column is POST HOC: the lookup ana
 | Refused attempts grep / graph | 1 / 1 | 1 / 0 |
 | Decision | inconclusive, margin -0.05 | same |
 | R7 cell alone | n 4/4, median tokens 70,415.5 / 72,931.5, R working 0.942 | n 5/5, median tokens 70,604 / 79,745, R working 1.044 |
+
+Refused attempts are commands that reached outside the checkout and were blocked by the harness's permission rules before they ran, so they read nothing; they are counted and reported, not used to exclude a run. Exact match counts runs whose answer set equals the key set, out of the runs kept in that column.
 
 ### Multi-result runs and fix v4
 
