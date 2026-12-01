@@ -1,6 +1,6 @@
 # Code graph trial: results
 
-On the three rounds below, the graph arm answered as accurately as the grep arm and used fewer working tokens and less time. The trial is small, so read the numbers as a first measurement and not a verdict. Two later rounds, at the end of this file, did not separate the arms. `python3 score.py --check` rebuilds every figure here from the files in this folder; the method is in [README.md](README.md).
+On the three rounds below, the graph arm answered as accurately as the grep arm and used fewer working tokens and less time. The trial is small, so read the numbers as a first measurement and not a verdict. Two later rounds are at the end of this file. Both were inconclusive by the rule set in advance. In round 4 the graph arm was more accurate (the dF interval lies above zero), but neither round showed the token saving the rule requires. In the change round every run passed in both arms. `python3 score.py --check` rebuilds every figure here from the files in this folder; the method is in [README.md](README.md).
 
 ## Round 1: marvel, 8 questions, 1 run each
 
@@ -48,6 +48,19 @@ Working tokens are total tokens minus 87,422, the total of an agent that only re
 ## Later rounds: change round and round 4
 
 Each of these two rounds is inconclusive by the rule set in advance. Neither supports a claim for the graph arm or against it.
+
+Both rounds were decided by one rule, fixed before the first run. For each item, take the median over its runs of the accuracy measure and of the tokens.
+- The accuracy difference is the mean over items of the graph arm minus the grep arm: dF on median F1 for round 4, and dP on pass rate for the change round.
+- The token ratio R is the geometric mean over items of the graph arm's median working tokens over the grep arm's. Working tokens are a run's total minus the median of its arm's 3 null runs.
+- Intervals are two-level bootstrap 95% percentile intervals: 10,000 replicates, resampling items, then runs inside each item, then each arm's null runs.
+
+The verdict:
+- **Graph arm ahead** (round 4: "replicates"; change round: "kos helps") when both hold: the lower bound of the accuracy difference is at least the margin, and the upper bound of R is below 0.90.
+- **Graph arm behind** ("does not replicate", "kos hurts") when either holds: the upper bound of the accuracy difference is below the margin, or the lower bound of R is at least 1.00.
+- **Inconclusive** otherwise.
+- The margin is -0.05 for round 4 and -0.10 for the change round.
+- In words: the graph arm must be no worse on accuracy than the margin and must use at least 10% fewer working tokens with 95% confidence.
+- R on raw totals is reported beside R on working tokens and does not decide. Both arms pay a fixed session overhead, which keeps raw-total R from reaching 0.90.
 
 ### Change round: Go code changes on three repositories, 6 items, 5 runs per arm
 
