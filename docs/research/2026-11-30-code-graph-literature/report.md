@@ -138,7 +138,7 @@ The rows below summarize the architect's inventory at kos `86d682ef` by the five
 
 A fourth lookup round is published in `docs/code-graph-trial/RESULTS.md`; this draft gives no figures from it. The Go change round has been run and analysed, and its results are in the same file; nothing from it is reported here.
 
-Where the literature and the trial seem to disagree, they do not on inspection. The literature's main token findings come from issue-text localization, where the entry point is the hard part. The trial asks from a known symbol, where a precise lookup is the whole task.
+Where the literature and the trial seem to disagree, they do not on inspection. The literature's main token findings come from issue-text localization, where the entry point is the hard part. The lookup rounds ask from a known symbol, where a precise lookup is the whole task.
 
 ## 4. Ranked recommendations
 

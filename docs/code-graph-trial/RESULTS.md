@@ -49,11 +49,11 @@ Working tokens are total tokens minus 87,422, the total of an agent that only re
 
 Each of these two rounds is inconclusive by the rule set in advance. Neither supports a claim for the graph arm or against it.
 
-### Change round: marvel code changes, 6 items, 5 runs per arm
+### Change round: Go code changes on three repositories, 6 items, 5 runs per arm
 
-Six change tasks (C1 to C6), 5 runs per arm per item, 60 planned cells and 60 scored runs. All 60 runs passed, in both arms, so passing does not separate them. On code changes, the graph arm's mean working tokens were 4.9 percent higher than the grep arm's (kit mean working tokens: grep 415,290, graph 435,564).
+Six change tasks on three public repositories (C1 and C2 on marvel, C3 and C4 on ThreeDoors, C5 and C6 on sideshow), 5 runs per arm per item, 60 planned cells and 60 scored runs. All 60 runs passed, in both arms, so passing does not separate them. On code changes, the graph arm's mean working tokens were 4.9 percent higher than the grep arm's (kit mean working tokens: grep 415,290, graph 435,564).
 
-The tables come from the change-round plan (sha256 `a066640556f1634efe24e07e6c1cb9747723ffae4b04520ddb068899149763f7`, not part of this kit), run with seed 20261130 and 10,000 replicates, once with the audit exemption below (primary) and once without it (sensitivity). Tokens are counted with fix v4 (below). Columns: `n g/k` is runs for grep and graph, `pass g/k` the pass rate, `R raw` is the graph arm's median total tokens over the grep arm's, and `R working` is the corresponding working-token ratio.
+The tables come from the change-round plan (sha256 `a066640556f1634efe24e07e6c1cb9747723ffae4b04520ddb068899149763f7`, not part of this kit), run with seed 20261130 and 10,000 bootstrap replicates, once with the audit exemption below (primary) and once without it (sensitivity). Tokens are counted with fix v4 (below). Columns: `n g/k` is runs for grep and graph, `pass g/k` the pass rate, `R raw` is the graph arm's median total tokens over the grep arm's, and `R working` is the same calculation on working tokens: each arm's median total minus the median of that arm's 3 null runs. The overall R raw is the geometric mean of the per-item ratios. R working is the decision metric, by a ruling of 2026-11-30T04:22:18Z; before that ruling the design named raw tokens. The bootstrap resamples items, then runs within each item, then each arm's null runs. `dP` and `dF` are means over items of a graph-minus-grep difference: `dP` is the difference in pass rate (a run passes when the change builds and its tests pass), and `dF` is the difference in median F1 of the answer set against the answer key (F1 is the harmonic mean of precision and recall).
 
 Primary: all 60 runs kept, class-only runs included (excluded by audit: grep 0, graph 0).
 
@@ -97,6 +97,8 @@ Two cautions from review of the sensitivity row:
 The audit flags runs that access paths outside their own checkout. One class, `cli-task-output-read`, covers a run reading its own clone, session or task output, and nothing wider. A ruling kept runs flagged only by that class in the primary and made the figure without them a sensitivity row. The class was chosen after seeing 2 flagged runs, one per arm. The full change round has 7 such runs, 5 grep and 2 graph. No run was flagged for any other access outside the checkout.
 
 ### Round 4: lookup
+
+Round 4 has 12 lookup items (Q1 to Q4, Q6 and R1 to R7) on marvel, ThreeDoors and sideshow, with 5 runs per arm per item: 60 runs per arm, 120 planned. Each item is a refs question (which files reference a symbol) or an impls question (which types implement an interface). Q5 was replaced by R7 before the round, because its key had only 2 entries. The analysis used the same seed, 20261130, and 10,000 bootstrap replicates as the change round.
 
 The headline is the "ruled" column below: decision inconclusive, margin -0.05. After two lookup runs were flagged on a quoted `//`, a ruling at 2026-11-30T06:19Z made the audit ignore tokens made only of slashes and allow `/dev/stdout`, `/dev/stderr` and `/dev/stdin`. It applies forward only, so round 4's ruled exclusions stand. A second ruling added one post hoc row under the current rules (the "current audit rules" column). It does not change the decision.
 
