@@ -66,11 +66,11 @@ The verdict:
 
 Six change tasks on three public repositories (C1 and C2 on marvel, C3 and C4 on ThreeDoors, C5 and C6 on sideshow), 5 runs per arm per item, 60 planned cells and 60 scored runs. All 60 runs passed, in both arms, so passing does not separate them. On code changes, the graph arm's mean working tokens were 4.9 percent higher than the grep arm's (kit mean working tokens: grep 415,290, graph 435,564).
 
-The tables come from the change-round plan (sha256 `a066640556f1634efe24e07e6c1cb9747723ffae4b04520ddb068899149763f7`, not part of this kit), run with seed 20261130 and 10,000 bootstrap replicates, once with the audit exemption below (primary) and once without it (sensitivity). Tokens are counted with fix v4 (below). Columns: `n g/k` is runs for grep and graph, `pass g/k` the pass rate, `R raw` is the graph arm's median total tokens over the grep arm's, and `R working` is the same calculation on working tokens: each arm's median total minus the median of that arm's 3 null runs. The overall R raw and R working are geometric means of the per-item ratios. R on working tokens became the decision metric by a ruling of 2026-11-30T04:22:18Z, before the first run of either round; the draft design had named raw tokens. R on raw totals gives the same decision in both rounds; its upper bounds (1.253, 1.318, 1.318) are all above 0.90. The sign test counts, per item, whether the graph arm's accuracy beat the grep arm's (median F1 in round 4, pass rate in the change round); positive means the graph arm was ahead, ties count as not positive, and p is the one-sided binomial probability of at least that many positives out of all items. `dP` and `dF` are means over items of a graph-minus-grep difference: `dP` is the difference in pass rate (a run passes when the change builds and its tests pass), and `dF` is the difference in median F1 of the answer set against the answer key (F1 is the harmonic mean of precision and recall).
+The tables come from the change-round plan (sha256 `a066640556f1634efe24e07e6c1cb9747723ffae4b04520ddb068899149763f7`, not part of this kit), run with seed 20261130 and 10,000 bootstrap replicates, once with the audit exemption below (primary) and once without it (sensitivity). Tokens are counted with fix v4 (below). Columns: `n g/k` is runs for grep and graph, `pass g/k` the pass rate, `R raw` (raw bounds, not the decision figure) is the graph arm's median total tokens over the grep arm's, and `R working` is the same calculation on working tokens: each arm's median total minus the median of that arm's 3 null runs. The overall R raw and R working are geometric means of the per-item ratios. R on working tokens became the decision metric by a ruling of 2026-11-30T04:22:18Z, before the first run of either round; the draft design had named raw tokens. R on raw totals (raw bounds, not the decision figure) gives the same decision in both rounds; its upper bounds (1.253, 1.318, 1.318) are all above 0.90. The decision figure is the R working line in each change-round list below and the R working row of the round 4 table. The sign test counts, per item, whether the graph arm's accuracy beat the grep arm's (median F1 in round 4, pass rate in the change round); positive means the graph arm was ahead, ties count as not positive, and p is the one-sided binomial probability of at least that many positives out of all items. `dP` and `dF` are means over items of a graph-minus-grep difference: `dP` is the difference in pass rate (a run passes when the change builds and its tests pass), and `dF` is the difference in median F1 of the answer set against the answer key (F1 is the harmonic mean of precision and recall).
 
 Primary: all 60 runs kept, class-only runs included (excluded by audit: grep 0, graph 0).
 
-| Item | n g/k | pass g/k | median tokens grep | median tokens graph | R raw | R working |
+| Item | n g/k | pass g/k | median tokens grep | median tokens graph | R raw (not the decision figure) | R working |
 |---|---|---|---|---|---|---|
 | C1 | 5/5 | 1.0/1.0 | 529,143 | 412,455 | 0.779 | 0.765 |
 | C2 | 5/5 | 1.0/1.0 | 285,143 | 382,896 | 1.343 | 1.326 |
@@ -80,13 +80,13 @@ Primary: all 60 runs kept, class-only runs included (excluded by audit: grep 0, 
 | C6 | 5/5 | 1.0/1.0 | 130,189 | 96,700 | 0.743 | 0.678 |
 
 - dP: 0.0, CI95 [0.0, 0.0].
-- R raw: 0.992, CI95 [0.764, 1.253]. R working: 0.954, CI95 [0.72, 1.221].
+- R raw (raw bounds, not the decision figure): 0.992, CI95 [0.764, 1.253]. R working: 0.954, CI95 [0.72, 1.221].
 - Sign test: 0 positive, 6 ties, n 6, one-sided p 1.0 (ties counted as non-positive).
 - Decision: inconclusive, margin -0.1. Kit mean working tokens: grep 415,290, graph 435,564 (graph 4.9 percent higher).
 
 Sensitivity: the 7 class-only runs are excluded (grep 5, graph 2).
 
-| Item | n g/k | pass g/k | median tokens grep | median tokens graph | R raw | R working |
+| Item | n g/k | pass g/k | median tokens grep | median tokens graph | R raw (not the decision figure) | R working |
 |---|---|---|---|---|---|---|
 | C1 | 2/4 | 1.0/1.0 | 305,168 | 386,750 | 1.267 | 1.251 |
 | C2 | 4/4 | 1.0/1.0 | 263,084 | 329,360 | 1.252 | 1.232 |
@@ -96,7 +96,7 @@ Sensitivity: the 7 class-only runs are excluded (grep 5, graph 2).
 | C6 | 4/5 | 1.0/1.0 | 128,808 | 96,700 | 0.751 | 0.686 |
 
 - dP: 0.0, CI95 [0.0, 0.0].
-- R raw: 1.066, CI95 [0.842, 1.318]. R working: 1.025, CI95 [0.792, 1.29].
+- R raw (raw bounds, not the decision figure): 1.066, CI95 [0.842, 1.318]. R working: 1.025, CI95 [0.792, 1.29].
 - Sign test: 0 positive, 6 ties, n 6, one-sided p 1.0 (ties counted as non-positive).
 - Decision: inconclusive, margin -0.1. Kit mean working tokens: grep 407,633, graph 435,160 (graph 6.8 percent higher).
 
@@ -120,7 +120,7 @@ The round 4 table below, R7 pair row. The right-hand column is POST HOC: the loo
 | Measure | ruled (R7 pair excluded) | POST HOC: current audit rules (R7 pair in) |
 |---|---|---|
 | dF | 0.0277, CI95 [0.0010, 0.1779] | 0.0277, CI95 [0.0010, 0.1559] |
-| R raw | 1.030, CI95 [0.803, 1.318] | 1.038, CI95 [0.807, 1.315] |
+| R raw (raw bounds, not the decision figure) | 1.030, CI95 [0.803, 1.318] | 1.038, CI95 [0.807, 1.315] |
 | R working | 0.912, CI95 [0.690, 1.209] | 0.920, CI95 [0.696, 1.204] |
 | Sign test | 4 positive, 8 ties, n 12, p 0.927 | same |
 | Kit mean working tokens grep / graph | 60,224 / 53,991, reduction 10.3% | 60,502 / 54,223, reduction 10.4% |
