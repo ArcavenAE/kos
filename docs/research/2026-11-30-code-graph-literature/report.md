@@ -136,9 +136,9 @@ The rows below summarize the architect's inventory at kos `86d682ef` by the five
 
 **Rounds 1 to 3** (marvel and ThreeDoors, Go, references and implementers) found equal accuracy, and in rounds 2 and 3 the graph arm used 25 to 61 percent fewer working tokens (`docs/code-graph-trial/RESULTS.md`). That falls between SWE-Pruner's 23 to 38 percent and RepoNavigator's roughly 95 percent against LocAgent (2.68k against 48.86k tokens), and is consistent with the consumption papers: the questions were exactly the kind where grep must read many files and a precise lookup replaces those reads. RESULTS.md also states the limits: 28 runs per arm, two Go repositories, one question shape, and keys from one tool.
 
-A fourth lookup round exists and is not yet published; this draft gives no figures from it. A Go change round is running and has not been analysed; nothing from it is reported here.
+A fourth lookup round is published in `docs/code-graph-trial/RESULTS.md`; this draft gives no figures from it. The Go change round has been run and analysed, and its results are in the same file; nothing from it is reported here.
 
-Where the literature and the trial seem to disagree, they do not on inspection. The literature's main token findings come from issue-text localization, where the entry point is the hard part. The trial asks from a known symbol, where a precise lookup is the whole task.
+Where the literature and the trial seem to disagree, they do not on inspection. The literature's main token findings come from issue-text localization, where the entry point is the hard part. The lookup rounds ask from a known symbol, where a precise lookup is the whole task.
 
 ## 4. Ranked recommendations
 
