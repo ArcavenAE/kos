@@ -106,12 +106,13 @@ All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `carg
 
 **T-order.** The tests that change output fail today because the header comes last (`read.rs:144-174`) and there is no `--under`.
 - `json_header_is_line_one_with_count_truncated_and_statement` (inverts `tests/facts_read.rs:144-152` and `:366-368` on purpose)
-- `text_header_precedes_rows_when_both_streams_share_one_file` (stdout and stderr on one file, header first)
+- `text_count_line_is_first_on_stdout`, one test per read verb, after the merged `refs` test (`tests/facts_read.rs:194`): `impls`, `dependents`, `callers`, `callees` and `impact` each print the count line as stdout line 1 and nothing on stderr (section 2a). It replaces `text_header_precedes_rows_when_both_streams_share_one_file`.
 - `the_header_fields_come_in_the_fixed_order`
 - `a_cut_answer_counts_left_out_rows_by_directory`
 - `a_cut_answers_directory_breakdown_is_capped_with_its_total`
 - `under_filters_document_rows_and_the_cut_names_it`
-- guards, green today: `text_stdout_holds_rows_only` (protects `check.sh`), `limit_truncates_and_says_so_in_both_forms` (`tests/facts_read.rs:336`, moved to the header), `a_cut_symbol_answer_has_no_directory_rollup`
+- guards, green today: `limit_truncates_and_says_so_in_both_forms` (`tests/facts_read.rs:336`, moved to the header), `a_cut_symbol_answer_has_no_directory_rollup`
+- retired: `text_stdout_holds_rows_only`, with a note citing section 2a; `tests/fixtures/go-impls/check.sh` skips line 1 of `impls` output instead
 
 **aae-orc-d4p4h.** Each fails today because no answer carries a statement (`read.rs:148-153`) and the load records six values (`scip_ingest.rs:337-352`). The two `load_facts` tests branch after T-coverage-count.
 - `every_read_verb_carries_one_statement_from_the_closed_set` (refs, impls and dependents)
