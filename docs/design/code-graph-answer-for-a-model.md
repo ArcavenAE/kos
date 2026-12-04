@@ -48,7 +48,7 @@ A stderr header comes before the rows in only one of the three harnesses read. I
 **Cost.** Text stdout is no longer rows only.
 - `tests/fixtures/go-impls/check.sh` reads `kos facts impls` stdout as implementer rows, so the PR that moves `impls` makes it skip line 1.
 - A `| sort` caller sorts the count line in among the rows. A script that wants rows only skips line 1 or uses `--json`.
-- In T-order, `text_header_precedes_rows_when_both_streams_share_one_file` becomes a stdout line-1 test per verb, after the form of `text_count_line_is_first_on_stdout`. The guard `text_stdout_holds_rows_only` is retired with a note, and `check.sh` is protected by its own line-1 skip.
+- T-order drops `text_header_precedes_rows_when_both_streams_share_one_file`. `refs`, `callers`, `callees` and `impact` already print the count as stdout line 1 on main (`tests/facts_read.rs:194`, `tests/facts_walk.rs:1281`), so T-order keeps those tests as guards and moves no verb's count line. The later PR that moves `impls` and `dependents` adds their stdout line-1 tests, retires the guard `text_stdout_holds_rows_only` with a note, and makes `check.sh` skip line 1.
 
 **Order.** The T-order PR (aae-orc-rhiht) keeps `refs` as merged and leaves `impls` and `dependents` on stderr until the later PR that cites this section moves them to stdout line 1. Section 5's open question, whether a harness shows stderr first when it captures the streams apart, is answered by the table above for the three harnesses read; the round 4 transcripts can still confirm it.
 
@@ -106,13 +106,16 @@ All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `carg
 
 **T-order.** The tests that change output fail today because the header comes last (`read.rs:144-174`) and there is no `--under`.
 - `json_header_is_line_one_with_count_truncated_and_statement` (inverts `tests/facts_read.rs:144-152` and `:366-368` on purpose)
-- `text_count_line_is_first_on_stdout`, one test per read verb, after the merged `refs` test (`tests/facts_read.rs:194`): `impls`, `dependents`, `callers`, `callees` and `impact` each print the count line as stdout line 1 and nothing on stderr (section 2a). It replaces `text_header_precedes_rows_when_both_streams_share_one_file`.
 - `the_header_fields_come_in_the_fixed_order`
 - `a_cut_answer_counts_left_out_rows_by_directory`
 - `a_cut_answers_directory_breakdown_is_capped_with_its_total`
 - `under_filters_document_rows_and_the_cut_names_it`
-- guards, green today: `limit_truncates_and_says_so_in_both_forms` (`tests/facts_read.rs:336`, moved to the header), `a_cut_symbol_answer_has_no_directory_rollup`
-- retired: `text_stdout_holds_rows_only`, with a note citing section 2a; `tests/fixtures/go-impls/check.sh` skips line 1 of `impls` output instead
+- guards, green today: `limit_truncates_and_says_so_in_both_forms` (`tests/facts_read.rs:336`, moved to the header), `a_cut_symbol_answer_has_no_directory_rollup`, and the stdout line-1 tests of `refs`, `callers`, `callees` and `impact` (`tests/facts_read.rs:194`, `tests/facts_walk.rs:1281`). `text_header_precedes_rows_when_both_streams_share_one_file` is dropped (section 2a).
+- guard, planned: `text_stdout_holds_rows_only` for `impls` and `dependents` (protects `check.sh`), which T-order keeps green.
+
+**The later PR that cites section 2a** (moves `impls` and `dependents`):
+- `text_count_line_is_first_on_stdout` for `impls` and for `dependents`, after the merged `refs` test: the count line is stdout line 1 and stderr is empty.
+- retires `text_stdout_holds_rows_only` with a note citing section 2a, and `tests/fixtures/go-impls/check.sh` skips line 1 of `impls` output.
 
 **aae-orc-d4p4h.** Each fails today because no answer carries a statement (`read.rs:148-153`) and the load records six values (`scip_ingest.rs:337-352`). The two `load_facts` tests branch after T-coverage-count.
 - `every_read_verb_carries_one_statement_from_the_closed_set` (refs, impls and dependents)
