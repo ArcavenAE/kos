@@ -39,7 +39,7 @@ In the trial, the graph arm saved tokens but took as many turns as grep, and its
 | Harness | What the model sees | Source |
 |---|---|---|
 | Claude Code (Bash tool) | both streams, in the order written, also on a nonzero exit | observed: a command writing stdout, stderr, stdout, stderr came back in that order |
-| Codex CLI (exec path) | all of stdout, then all of stderr; under the byte cap stdout keeps about a third | `codex-rs/core/src/exec.rs`, `aggregate_output`, at fork commit `6eb6a1b970` (2026-09-17) |
+| Codex CLI (exec path) | all of stdout, then all of stderr; under the byte cap, the code comment says "reserve 1/3 for stdout and 2/3 for stderr; rebalance unused stderr to stdout", so a third is stdout's floor when stderr is long | `codex-rs/core/src/exec.rs`, `aggregate_output`, at fork commit `6eb6a1b970` (2026-09-17) |
 | Crush (bash tool) | stdout, then stderr appended, each truncated on its own | `internal/agent/tools/bash.go`, `formatOutput`, read on main 2026-12-04 |
 | OpenCode | not read: the tool's source path has moved | none |
 
@@ -50,7 +50,7 @@ A stderr header comes before the rows in only one of the three harnesses read. I
 - A `| sort` caller sorts the count line in among the rows. A script that wants rows only skips line 1 or uses `--json`.
 - In T-order, `text_header_precedes_rows_when_both_streams_share_one_file` becomes a stdout line-1 test per verb, after the form of `text_count_line_is_first_on_stdout`. The guard `text_stdout_holds_rows_only` is retired with a note, and `check.sh` is protected by its own line-1 skip.
 
-**Order.** The T-order PR (aae-orc-rhiht) keeps `refs` as merged and leaves `impls` and `dependents` on stderr until this amendment merges. They move to stdout line 1 in a later PR that cites this section. Section 5's open question, whether a harness shows stderr first when it captures the streams apart, is answered by the table above for the three harnesses read; the round 4 transcripts can still confirm it.
+**Order.** The T-order PR (aae-orc-rhiht) keeps `refs` as merged and leaves `impls` and `dependents` on stderr until the later PR that cites this section moves them to stdout line 1. Section 5's open question, whether a harness shows stderr first when it captures the streams apart, is answered by the table above for the three harnesses read; the round 4 transcripts can still confirm it.
 
 ## 3. The completeness statement
 
