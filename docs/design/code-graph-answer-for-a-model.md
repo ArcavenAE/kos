@@ -24,11 +24,33 @@ In the trial, the graph arm saved tokens but took as many turns as grep, and its
 
 ## 2. Counts first
 
-- `[P]` Text: the header goes to stderr, written before the first row. stdout stays rows only, so `check.sh` and any `| sort` caller keep working.
+- `[P]` Text: the count line is line 1 of stdout for every read verb, and rows follow. stderr never carries the count. This replaces the stderr header first written here; section 2a gives the rule and its reason.
 - `[P]` JSON: line 1 is a versioned header, `{"kos_facts_answer":1, ...}`, after the precedent of the export header (`src/facts/exchange.rs:3-4`), and rows follow. The trailer goes away, and `tests/facts_read.rs` is fixed in the same PR, which says so.
 - `[P]` The header fields come in a fixed order: count, shown, the cut statement, `built` (from hypo3), coverage and known gaps.
 - `[P]` The budget is in rows, through `--limit`. Tokens depend on the tokenizer and no test could pin them, and a byte cap would cut through a row.
 - `[P]` A cut answer counts the document rows it left out, by top-level directory, capped and with the total. A new `--under <dir>` filter on document rows lets the caller narrow the query, and the cut line names it. Symbol and repo rows have no path, so they get no rollup.
+
+## 2a. Amendment: where the text count line goes (2026-12-04)
+
+**Rule.** In text output, the count line is line 1 of stdout, for `refs`, `impls`, `dependents`, `callers`, `callees` and `impact` alike. Rows follow it on stdout. stderr carries notes and warnings only, never the count. JSON is unchanged: line 1 is the versioned header.
+
+**Why.** The first bullet of section 2 put the header on stderr, but the merged read-surface design already prints `refs`' count first on stdout (`tests/facts_read.rs:194`, `text_count_line_is_first_on_stdout`, which also asserts stderr is empty). Two rules cannot both hold, so one is picked by what a model is shown. Read for this amendment:
+
+| Harness | What the model sees | Source |
+|---|---|---|
+| Claude Code (Bash tool) | both streams, in the order written, also on a nonzero exit | observed: a command writing stdout, stderr, stdout, stderr came back in that order |
+| Codex CLI (exec path) | all of stdout, then all of stderr; under the byte cap, the code comment says "reserve 1/3 for stdout and 2/3 for stderr; rebalance unused stderr to stdout", so a third is stdout's floor when stderr is long | `codex-rs/core/src/exec.rs`, `aggregate_output`, at fork commit `6eb6a1b970` (2026-09-17) |
+| Crush (bash tool) | stdout, then stderr appended, each truncated on its own | `internal/agent/tools/bash.go`, `formatOutput`, read on main 2026-12-04 |
+| OpenCode | not read: the tool's source path has moved | none |
+
+A stderr header comes before the rows in only one of the three harnesses read. In the other two it lands after every row. A caller that adds `2>/dev/null` loses it in all of them. stdout line 1 is first in all three, so it is the one place a model can stop at.
+
+**Cost.** Text stdout is no longer rows only.
+- `tests/fixtures/go-impls/check.sh` reads `kos facts impls` stdout as implementer rows, so the PR that moves `impls` makes it skip line 1.
+- A `| sort` caller sorts the count line in among the rows. A script that wants rows only skips line 1 or uses `--json`.
+- T-order drops `text_header_precedes_rows_when_both_streams_share_one_file`. `refs`, `callers`, `callees` and `impact` already print the count as stdout line 1 on main (`tests/facts_read.rs:194`, `tests/facts_walk.rs:1281`), so T-order keeps those tests as guards and moves no verb's count line. The later PR that moves `impls` and `dependents` adds their stdout line-1 tests, retires the guard `text_stdout_holds_rows_only` with a note, and makes `check.sh` skip line 1.
+
+**Order.** The T-order PR (aae-orc-rhiht) keeps `refs` as merged and leaves `impls` and `dependents` on stderr until the later PR that cites this section moves them to stdout line 1. Section 5's open question, whether a harness shows stderr first when it captures the streams apart, is answered by the table above for the three harnesses read; the round 4 transcripts can still confirm it.
 
 ## 3. The completeness statement
 
@@ -84,12 +106,16 @@ All tests drive the binary through `CARGO_BIN_EXE_kos` in a tempdir, under `carg
 
 **T-order.** The tests that change output fail today because the header comes last (`read.rs:144-174`) and there is no `--under`.
 - `json_header_is_line_one_with_count_truncated_and_statement` (inverts `tests/facts_read.rs:144-152` and `:366-368` on purpose)
-- `text_header_precedes_rows_when_both_streams_share_one_file` (stdout and stderr on one file, header first)
 - `the_header_fields_come_in_the_fixed_order`
 - `a_cut_answer_counts_left_out_rows_by_directory`
 - `a_cut_answers_directory_breakdown_is_capped_with_its_total`
 - `under_filters_document_rows_and_the_cut_names_it`
-- guards, green today: `text_stdout_holds_rows_only` (protects `check.sh`), `limit_truncates_and_says_so_in_both_forms` (`tests/facts_read.rs:336`, moved to the header), `a_cut_symbol_answer_has_no_directory_rollup`
+- guards, green today: `limit_truncates_and_says_so_in_both_forms` (`tests/facts_read.rs:336`, moved to the header), `a_cut_symbol_answer_has_no_directory_rollup`, and the stdout line-1 tests of `refs`, `callers`, `callees` and `impact` (`tests/facts_read.rs:194`, `tests/facts_walk.rs:1281`). `text_header_precedes_rows_when_both_streams_share_one_file` is dropped (section 2a).
+- guard, planned: `text_stdout_holds_rows_only` for `impls` and `dependents` (protects `check.sh`), which T-order keeps green.
+
+**The later PR that cites section 2a** (moves `impls` and `dependents`):
+- `text_count_line_is_first_on_stdout` for `impls` and for `dependents`, after the merged `refs` test: the count line is stdout line 1 and stderr is empty.
+- retires `text_stdout_holds_rows_only` with a note citing section 2a, and `tests/fixtures/go-impls/check.sh` skips line 1 of `impls` output.
 
 **aae-orc-d4p4h.** Each fails today because no answer carries a statement (`read.rs:148-153`) and the load records six values (`scip_ingest.rs:337-352`). The two `load_facts` tests branch after T-coverage-count.
 - `every_read_verb_carries_one_statement_from_the_closed_set` (refs, impls and dependents)
