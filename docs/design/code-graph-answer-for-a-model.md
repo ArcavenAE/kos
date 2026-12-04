@@ -24,11 +24,33 @@ In the trial, the graph arm saved tokens but took as many turns as grep, and its
 
 ## 2. Counts first
 
-- `[P]` Text: the header goes to stderr, written before the first row. stdout stays rows only, so `check.sh` and any `| sort` caller keep working.
+- `[P]` Text: the count line is line 1 of stdout for every read verb, and rows follow. stderr never carries the count. This replaces the stderr header first written here; section 2a gives the rule and its reason.
 - `[P]` JSON: line 1 is a versioned header, `{"kos_facts_answer":1, ...}`, after the precedent of the export header (`src/facts/exchange.rs:3-4`), and rows follow. The trailer goes away, and `tests/facts_read.rs` is fixed in the same PR, which says so.
 - `[P]` The header fields come in a fixed order: count, shown, the cut statement, `built` (from hypo3), coverage and known gaps.
 - `[P]` The budget is in rows, through `--limit`. Tokens depend on the tokenizer and no test could pin them, and a byte cap would cut through a row.
 - `[P]` A cut answer counts the document rows it left out, by top-level directory, capped and with the total. A new `--under <dir>` filter on document rows lets the caller narrow the query, and the cut line names it. Symbol and repo rows have no path, so they get no rollup.
+
+## 2a. Amendment: where the text count line goes (2026-12-04)
+
+**Rule.** In text output, the count line is line 1 of stdout, for `refs`, `impls`, `dependents`, `callers`, `callees` and `impact` alike. Rows follow it on stdout. stderr carries notes and warnings only, never the count. JSON is unchanged: line 1 is the versioned header.
+
+**Why.** The first bullet of section 2 put the header on stderr, but the merged read-surface design already prints `refs`' count first on stdout (`tests/facts_read.rs:194`, `text_count_line_is_first_on_stdout`, which also asserts stderr is empty). Two rules cannot both hold, so one is picked by what a model is shown. Read for this amendment:
+
+| Harness | What the model sees | Source |
+|---|---|---|
+| Claude Code (Bash tool) | both streams, in the order written, also on a nonzero exit | observed: a command writing stdout, stderr, stdout, stderr came back in that order |
+| Codex CLI (exec path) | all of stdout, then all of stderr; under the byte cap stdout keeps about a third | `codex-rs/core/src/exec.rs`, `aggregate_output`, at fork commit `6eb6a1b970` (2026-09-17) |
+| Crush (bash tool) | stdout, then stderr appended, each truncated on its own | `internal/agent/tools/bash.go`, `formatOutput`, read on main 2026-12-04 |
+| OpenCode | not read: the tool's source path has moved | none |
+
+A stderr header comes before the rows in only one of the three harnesses read. In the other two it lands after every row. A caller that adds `2>/dev/null` loses it in all of them. stdout line 1 is first in all three, so it is the one place a model can stop at.
+
+**Cost.** Text stdout is no longer rows only.
+- `tests/fixtures/go-impls/check.sh` reads `kos facts impls` stdout as implementer rows, so the PR that moves `impls` makes it skip line 1.
+- A `| sort` caller sorts the count line in among the rows. A script that wants rows only skips line 1 or uses `--json`.
+- In T-order, `text_header_precedes_rows_when_both_streams_share_one_file` becomes a stdout line-1 test per verb, after the form of `text_count_line_is_first_on_stdout`. The guard `text_stdout_holds_rows_only` is retired with a note, and `check.sh` is protected by its own line-1 skip.
+
+**Order.** The T-order PR (aae-orc-rhiht) keeps `refs` as merged and leaves `impls` and `dependents` on stderr until this amendment merges. They move to stdout line 1 in a later PR that cites this section. Section 5's open question, whether a harness shows stderr first when it captures the streams apart, is answered by the table above for the three harnesses read; the round 4 transcripts can still confirm it.
 
 ## 3. The completeness statement
 
