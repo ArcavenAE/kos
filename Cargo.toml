@@ -42,7 +42,7 @@ sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 # Fact store: SQLite in process, compiled in (aae-orc-xxe3n)
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # SCIP index reading for `kos facts ingest-scip` (aae-orc-yto7v); protobuf decodes
 # the index file the scip bindings describe
