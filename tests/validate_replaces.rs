@@ -491,3 +491,29 @@ fn a_long_cycle_is_reported_once_and_shortened() {
         )]
     );
 }
+
+/// Where cycles share nodes the pass need not report each: here it closes
+/// a-b-a and is done with `elem-b` before `elem-c` leads back to it.
+#[test]
+fn cycles_that_share_nodes_are_reported_at_least_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    for (id, targets) in [
+        ("elem-a", &["elem-b", "elem-c"][..]),
+        ("elem-b", &["elem-a"][..]),
+        ("elem-c", &["elem-b"][..]),
+    ] {
+        let list: String = targets
+            .iter()
+            .map(|t| format!("  - target: {t}\n"))
+            .collect();
+        node(tmp.path(), id, "graveyard", &format!("replaces:\n{list}"));
+    }
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-a"),
+        ["replacement cycle: elem-a replaces elem-b replaces elem-a"],
+        "{out}"
+    );
+    assert_eq!(out.matches("replacement cycle").count(), 1, "{out}");
+}

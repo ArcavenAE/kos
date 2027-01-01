@@ -162,11 +162,12 @@ checked_on:
   required: false
   description: >
     The day someone last checked the node against its sources. kos validate
-    warns when it is older than checked_on_max_age_days in kos.yaml (180 when
-    the manifest names none or a value that is not a whole number of days,
-    which validate reports), and when it is not a date. A node without it
-    never warns, and a date in the future does not either. In kos.yaml, checked_on_max_age_days set to null, or with
-    nothing after it, counts as unset.
+    warns when it is older than checked_on_max_age_days in kos.yaml (180
+    when the manifest names none or a value that is not a whole number of
+    days, which validate reports), and when it is not a date. A node without
+    it never warns, and a date in the future does not either. In kos.yaml,
+    checked_on_max_age_days set to null, or with nothing after it, counts as
+    unset.
 
 replaces:
   type: list
@@ -178,9 +179,10 @@ replaces:
     The nodes this one takes the place of. It reads the same as a supersedes
     edge, and kos validate treats the two alike. It warns when a replaced node
     is not in graveyard, when a node rests (derives, implements, depends_on,
-    conditional_on) on a replaced or ruled-out node, once for a cycle of
-    replacements (a long one is shortened), and on a target that does not
-    resolve. None of these fails.
+    conditional_on) on a replaced or ruled-out node, on a cycle of
+    replacements, and on a target that does not resolve. A cycle is reported
+    once; where cycles share nodes, at least one of them is. A long one is
+    shortened. None of these fails.
     A finding file's field is not read by these checks. They look within one
     graph: a target written with this graph's own id is checked like a plain
     one, and validate says that a target in another graph was not checked.

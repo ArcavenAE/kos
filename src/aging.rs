@@ -183,7 +183,8 @@ impl<'a> Stack<'a> {
 }
 
 /// One warning for each cycle a depth-first pass over the replacements closes,
-/// with the id it is reported on. The pass visits each replacement once and
+/// with the id it is reported on: a cycle is reported once, and where cycles
+/// share nodes at least one of them is. The pass visits each replacement once and
 /// keeps its own stack, so a long chain costs no more than its length.
 fn cycles<'a>(replaces: &BTreeMap<&'a str, BTreeSet<&'a str>>) -> Vec<(&'a str, String)> {
     let next = |id| replaces.get(id).into_iter().flatten().copied();
