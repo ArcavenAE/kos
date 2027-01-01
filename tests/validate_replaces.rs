@@ -372,6 +372,10 @@ fn a_maximum_age_that_cannot_be_used_warns_and_names_the_value_used() {
             ),
             "{value}: {out}"
         );
+        assert!(
+            out.contains("1 nodes: 0 passed, 2 warnings"),
+            "the manifest warning is counted: {value}: {out}"
+        );
         let old = warnings(&out, "elem-old");
         assert!(
             old.len() == 1 && old[0].contains("(the maximum is 180)"),
