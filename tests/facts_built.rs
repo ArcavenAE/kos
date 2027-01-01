@@ -380,16 +380,90 @@ fn load_other(db: &Path, at: i64, repo: &str, commit: &str) {
 }
 
 #[test]
-fn with_several_repos_the_statement_names_its_repo_and_the_others() {
-    let (_dir, db, root, head) = world();
-    load_other(&db, 2, "marvel", &"3".repeat(40));
+fn two_repos_each_get_a_statement() {
+    let (_dir, db, root, first) = world();
+    // marvel was built from a later commit of this clone, usher from none of it.
+    let second = commit(&root);
+    load_other(&db, 2, "marvel", &second);
+    let absent = "3".repeat(40);
+    load_other(&db, 3, "usher", &absent);
     let (_, trailer) = ask(&root, &db, "dependents", "serde 1.0", &[]);
-    assert_eq!(trailer["built"]["repo"], "kos", "{trailer}");
-    assert_eq!(trailer["built"]["unchecked_repos"], json!(["marvel"]));
-    assert_eq!(
-        built_line(&root, &db, "refs", "m/F()."),
-        format!("built: repo kos, commit {head}; tree current; unchecked repos: marvel")
+    let mut all = vec![trailer["built"].clone()];
+    all.extend(
+        trailer["built"]["others"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
     );
+    let mut said: Vec<_> = all
+        .iter()
+        .map(|b| {
+            (
+                b["repo"].as_str().unwrap_or("?").to_string(),
+                b["commit"].as_str().unwrap_or("?").to_string(),
+                b["tree"].as_str().unwrap_or("?").to_string(),
+            )
+        })
+        .collect();
+    said.sort();
+    let want = |repo: &str, commit: &str, tree: &str| {
+        (repo.to_string(), commit.to_string(), tree.to_string())
+    };
+    assert_eq!(
+        said,
+        [
+            want("kos", &first, "moved"),
+            want("marvel", &second, "current"),
+            want("usher", &absent, "unchecked"),
+        ],
+        "{trailer}"
+    );
+    let out = kos(&root, &args("refs", "m/F().", &db, &[]));
+    let lines: Vec<_> = out
+        .stdout
+        .lines()
+        .filter(|l| l.starts_with("built: "))
+        .collect();
+    assert_eq!(lines.len(), 3, "{}", out.stdout);
+    assert!(
+        lines.contains(
+            &format!(
+                "built: repo usher, commit {absent}; tree unchecked: the commit is not in this clone"
+            )
+            .as_str()
+        ),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_short_commit_name_in_the_store_is_the_commit_it_names() {
+    let (dir, db) = {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("code.db");
+        (dir, db)
+    };
+    let (root, head) = checkout(dir.path());
+    load(&db, 1, &head[..8]);
+    load(&db, 2, &"4".repeat(40));
+    let (_, trailer) = ask(&root, &db, "refs", "m/F().", &[]);
+    assert_eq!(trailer["at"], 1, "{trailer}");
+    assert_eq!(trailer["built"]["tree"], "current", "{trailer}");
+}
+
+#[test]
+fn an_index_made_at_the_root_marks_its_row_when_read_from_a_subdirectory() {
+    let (_dir, db, root, _) = world();
+    write(&root.join("src/b.rs"), "fn g() {}\n");
+    let src = root.join("src");
+    let (rows, _) = ask(
+        &root,
+        &db,
+        "refs",
+        "m/F().",
+        &["--checkout", src.to_str().unwrap()],
+    );
+    assert_eq!(stale_documents(&rows), ["kos:src/b.rs"]);
 }
 
 #[test]
@@ -483,6 +557,11 @@ fn a_row_inside_a_changed_submodule_is_marked_stale() {
     drop(store);
     write(&vendor.join("lib.rs"), "// moved\n");
     commit(&vendor);
-    let (rows, _) = ask(&root, &db, "refs", "m/F().", &[]);
+    let (rows, trailer) = ask(&root, &db, "refs", "m/F().", &[]);
     assert_eq!(stale_documents(&rows), ["kos:vendor/lib.rs"]);
+    assert_eq!(
+        trailer["built"]["changed"],
+        json!(["vendor"]),
+        "a changed submodule is listed once, by its path"
+    );
 }
