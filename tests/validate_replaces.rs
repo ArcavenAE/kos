@@ -199,7 +199,7 @@ fn a_replaced_node_that_is_still_live_warns() {
 }
 
 #[test]
-fn a_cycle_of_replacements_warns_on_each_member() {
+fn a_cycle_of_replacements_warns_once_on_its_first_node() {
     let tmp = tempfile::tempdir().unwrap();
     graph(tmp.path(), "");
     for (id, target) in [
@@ -220,8 +220,8 @@ fn a_cycle_of_replacements_warns_on_each_member() {
         ["replacement cycle: elem-a replaces elem-b replaces elem-c replaces elem-a"],
         "{out}"
     );
-    assert_eq!(warnings(&out, "elem-b").len(), 1, "{out}");
-    assert_eq!(warnings(&out, "elem-c").len(), 1, "{out}");
+    assert!(warnings(&out, "elem-b").is_empty(), "{out}");
+    assert!(warnings(&out, "elem-c").is_empty(), "{out}");
 }
 
 #[test]
@@ -295,13 +295,12 @@ fn an_own_graph_qualified_target_is_checked_for_a_ruled_out_source() {
         "conditional_on:\n  - target: fixture::grv-gone\n",
     );
     let out = validate(tmp.path());
-    for id in ["elem-a", "elem-b"] {
-        assert_eq!(
-            warnings(&out, id),
-            ["rests on 'grv-gone', which is ruled out"],
-            "{out}"
-        );
-    }
+    assert_eq!(
+        warnings(&out, "elem-a"),
+        ["rests on 'grv-gone', which is ruled out"],
+        "{out}"
+    );
+    assert_eq!(warnings(&out, "elem-b"), [undermined("grv-gone")], "{out}");
 }
 
 #[test]
@@ -379,4 +378,112 @@ fn a_maximum_age_that_cannot_be_used_warns_and_names_the_value_used() {
             "{value}: {out}"
         );
     }
+}
+
+fn undermined(parent: &str) -> String {
+    format!(
+        "conditional_on parent '{parent}' is undermined (confidence is graveyard): \
+         this node's argument depends on it, so review it"
+    )
+}
+
+#[test]
+fn conditional_on_what_it_replaced_by_own_graph_id_still_warns_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "elem-old", "graveyard", "");
+    node(
+        tmp.path(),
+        "elem-new",
+        "frontier",
+        "replaces:\n  - target: fixture::elem-old\n\
+         conditional_on:\n  - target: fixture::elem-old\n",
+    );
+    // Both spellings of one parent are still one warning.
+    node(
+        tmp.path(),
+        "elem-both",
+        "frontier",
+        "conditional_on:\n  - target: fixture::elem-old\n  - target: elem-old\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-new"),
+        [undermined("elem-old")],
+        "{out}"
+    );
+    let both: Vec<_> = warnings(&out, "elem-both")
+        .into_iter()
+        .filter(|w| !w.contains("replaced by"))
+        .collect();
+    assert_eq!(both, [undermined("elem-old")], "{out}");
+}
+
+#[test]
+fn a_supersedes_edge_to_a_sibling_graph_is_said_to_be_unchecked() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(
+        &tmp.path().join("_kos/kos.yaml"),
+        "graph_id: fixture\nscope: orchestrator\nschema_version: '0.4'\n\
+         includes:\n  - path: other/_kos\n",
+    );
+    let other = tmp.path().join("other");
+    write(
+        &other.join("_kos/kos.yaml"),
+        "graph_id: other\nscope: repo\nschema_version: '0.4'\n",
+    );
+    node(&other, "elem-there", "bedrock", "");
+    node(
+        tmp.path(),
+        "elem-here",
+        "frontier",
+        "edges:\n  - target: other::elem-there\n    type: supersedes\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-here"),
+        [
+            "supersedes target 'other::elem-there' was not checked for its state: these checks look within one graph"
+        ],
+        "{out}"
+    );
+}
+
+/// Graveyard nodes `n0000` up, each replacing the next; the last replaces
+/// `n0000` when `closed`.
+fn replacement_run(root: &Path, length: usize, closed: bool) {
+    graph(root, "");
+    for i in 0..length {
+        let next = (i + 1) % length;
+        let extra = if next == 0 && !closed {
+            String::new()
+        } else {
+            format!("replaces:\n  - target: n{next:04}\n")
+        };
+        node(root, &format!("n{i:04}"), "graveyard", &extra);
+    }
+}
+
+#[test]
+fn a_long_chain_of_replacements_has_no_cycle() {
+    let tmp = tempfile::tempdir().unwrap();
+    replacement_run(tmp.path(), 2000, false);
+    let out = validate(tmp.path());
+    assert!(!out.contains("replacement cycle"), "{}", &out[..200]);
+}
+
+#[test]
+fn a_long_cycle_is_reported_once_and_shortened() {
+    let tmp = tempfile::tempdir().unwrap();
+    replacement_run(tmp.path(), 2000, true);
+    let out = validate(tmp.path());
+    assert_eq!(out.matches("replacement cycle").count(), 1, "one warning");
+    let named: Vec<String> = (0..20).map(|i| format!("n{i:04}")).collect();
+    assert_eq!(
+        warnings(&out, "n0000"),
+        [format!(
+            "replacement cycle: {} (and 1980 more)",
+            named.join(" replaces ")
+        )]
+    );
 }
