@@ -242,3 +242,141 @@ fn a_replaces_target_that_does_not_resolve_only_warns() {
         "{out}"
     );
 }
+
+#[test]
+fn a_node_is_not_warned_for_resting_on_what_it_replaced_and_retired() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "elem-old", "graveyard", "");
+    node(
+        tmp.path(),
+        "elem-new",
+        "frontier",
+        "replaces:\n  - target: elem-old\nedges:\n  - target: elem-old\n    type: derives\n",
+    );
+    let out = validate(tmp.path());
+    assert!(warnings(&out, "elem-new").is_empty(), "{out}");
+}
+
+#[test]
+fn an_own_graph_qualified_target_is_checked_for_a_replaced_node() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "elem-live", "bedrock", "");
+    node(
+        tmp.path(),
+        "elem-new",
+        "bedrock",
+        "replaces:\n  - target: fixture::elem-live\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-live"),
+        ["replaced by 'elem-new' but still bedrock"],
+        "{out}"
+    );
+}
+
+#[test]
+fn an_own_graph_qualified_target_is_checked_for_a_ruled_out_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "grv-gone", "graveyard", "");
+    node(
+        tmp.path(),
+        "elem-a",
+        "frontier",
+        "edges:\n  - target: fixture::grv-gone\n    type: derives\n",
+    );
+    node(
+        tmp.path(),
+        "elem-b",
+        "frontier",
+        "conditional_on:\n  - target: fixture::grv-gone\n",
+    );
+    let out = validate(tmp.path());
+    for id in ["elem-a", "elem-b"] {
+        assert_eq!(
+            warnings(&out, id),
+            ["rests on 'grv-gone', which is ruled out"],
+            "{out}"
+        );
+    }
+}
+
+#[test]
+fn an_own_graph_qualified_target_is_checked_for_a_cycle() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    for (id, target) in [("elem-a", "fixture::elem-b"), ("elem-b", "fixture::elem-a")] {
+        node(
+            tmp.path(),
+            id,
+            "graveyard",
+            &format!("replaces:\n  - target: {target}\n"),
+        );
+    }
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-a"),
+        ["replacement cycle: elem-a replaces elem-b replaces elem-a"],
+        "{out}"
+    );
+}
+
+#[test]
+fn a_replaces_target_in_a_sibling_graph_is_said_to_be_unchecked() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(
+        &tmp.path().join("_kos/kos.yaml"),
+        "graph_id: fixture\nscope: orchestrator\nschema_version: '0.4'\n\
+         includes:\n  - path: other/_kos\n",
+    );
+    let other = tmp.path().join("other");
+    write(
+        &other.join("_kos/kos.yaml"),
+        "graph_id: other\nscope: repo\nschema_version: '0.4'\n",
+    );
+    node(&other, "elem-there", "bedrock", "");
+    node(
+        tmp.path(),
+        "elem-here",
+        "frontier",
+        "replaces:\n  - target: other::elem-there\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-here"),
+        [
+            "replaces target 'other::elem-there' was not checked for its state: these checks look within one graph"
+        ],
+        "{out}"
+    );
+}
+
+#[test]
+fn a_maximum_age_that_cannot_be_used_warns_and_names_the_value_used() {
+    for value in ["-1", "99999999999999999999999999", "soon"] {
+        let tmp = tempfile::tempdir().unwrap();
+        graph(tmp.path(), &format!("checked_on_max_age_days: {value}\n"));
+        node(
+            tmp.path(),
+            "elem-old",
+            "bedrock",
+            "checked_on: 2000-01-01\n",
+        );
+        let out = validate(tmp.path());
+        assert!(
+            out.lines().any(
+                |l| l.starts_with("  WARN  kos.yaml: checked_on_max_age_days ")
+                    && l.ends_with("cannot be used; using 180")
+            ),
+            "{value}: {out}"
+        );
+        let old = warnings(&out, "elem-old");
+        assert!(
+            old.len() == 1 && old[0].contains("(the maximum is 180)"),
+            "{value}: {out}"
+        );
+    }
+}
