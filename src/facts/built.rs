@@ -7,6 +7,10 @@
 //! or with `--at`, it reads the version asked for and states the commit of the
 //! newest load at or below it. The words for the tree are a closed set:
 //! `current`, `moved`, `dirty`, and `unchecked`, which always gives its reason.
+//!
+//! The whole repository is compared, whatever directory was indexed or named,
+//! and a row is matched by the directory the load records. The statement is
+//! about one repository; a store of several names the others as unchecked.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -25,12 +29,15 @@ const NO_COMMIT: &str = "the store records no commit";
 const TWO_COMMITS: &str = "the load holds two commits";
 const NO_CHECKOUT: &str = "no checkout";
 const NOT_IN_CLONE: &str = "the commit is not in this clone";
+const NO_DIR: &str = "the store does not record the indexed directory";
 
 /// One load recorded in the store.
 struct Load {
     repo: String,
     version: i64,
     commits: Vec<String>,
+    /// Where below the git root the index was made, when recorded.
+    dirs: Vec<String>,
 }
 
 /// The statement one answer carries.
@@ -41,9 +48,13 @@ pub(super) struct Built {
     head: Option<String>,
     tree: &'static str,
     reason: Option<&'static str>,
-    /// Every tracked file that differs from the commit.
+    /// Every tracked file that differs from the commit, from the git root.
     changed: BTreeSet<String>,
     untracked: usize,
+    /// What document paths are relative to, from the git root.
+    dir: String,
+    /// The other repos of the store, which this statement says nothing about.
+    others: Vec<String>,
 }
 
 /// A git checkout a statement is checked against.
@@ -84,24 +95,31 @@ impl Tree {
     /// files that are not ignored. A bare clone has only `HEAD` to compare.
     fn changes(&self, commit: &str) -> Option<(BTreeSet<String>, usize)> {
         let bare = git(&self.root, &["rev-parse", "--is-inside-work-tree"])?.trim() != "true";
+        let top = if bare {
+            self.root.clone()
+        } else {
+            let top = git(&self.root, &["rev-parse", "--show-toplevel"])?;
+            PathBuf::from(top.trim_end_matches('\n'))
+        };
         let mut diff = vec![
             "diff",
             "--name-only",
             "-z",
             "--no-renames",
-            "--relative",
+            "--no-relative",
+            "--ignore-submodules=none",
             commit,
         ];
         if bare {
             diff.push("HEAD");
         }
         diff.push("--");
-        let changed = names(&git(&self.root, &diff)?);
+        let changed = names(&git(&top, &diff)?);
         let untracked = if bare {
             0
         } else {
             names(&git(
-                &self.root,
+                &top,
                 &["ls-files", "-z", "--others", "--exclude-standard"],
             )?)
             .len()
@@ -148,11 +166,13 @@ fn loads(store: &FactStore, version: Version) -> Result<Vec<Load>> {
             continue;
         };
         let commits = store.values_of(&entity, "prov/commit", version)?;
+        let dirs = store.values_of(&format!("{entity}/dir"), "prov/dir", version)?;
         for repo in store.values_of(&entity, "prov/repo", version)? {
             found.push(Load {
                 repo,
                 version: at,
                 commits: commits.clone(),
+                dirs: dirs.clone(),
             });
         }
     }
@@ -179,6 +199,11 @@ pub(super) fn open(
             .max_by_key(|l| l.version),
         _ => None,
     };
+    // Only when that reads no other repo at an older load.
+    let at_head = at_head.filter(|head| {
+        all.iter()
+            .all(|l| l.repo == head.repo || l.version <= head.version)
+    });
     let version = at_head.map_or(latest, |load| {
         all.iter()
             .filter(|l| l.repo == load.repo && l.version > load.version)
@@ -212,7 +237,14 @@ pub(super) fn open(
                 .flatten()
         });
 
-    let built = state(&newest, home, tree.as_ref());
+    let mut built = state(&newest, home, tree.as_ref());
+    if let Some(home) = home {
+        built.others = newest
+            .keys()
+            .filter(|repo| **repo != home)
+            .map(ToString::to_string)
+            .collect();
+    }
     Ok((store, version, built))
 }
 
@@ -225,6 +257,8 @@ fn state(newest: &BTreeMap<&str, &Load>, home: Option<&str>, tree: Option<&Tree>
         reason: None,
         changed: BTreeSet::new(),
         untracked: 0,
+        dir: String::new(),
+        others: Vec::new(),
     };
     let commits: Vec<String> = match home.and_then(|repo| newest.get(repo)) {
         Some(load) => load.commits.clone(),
@@ -249,6 +283,16 @@ fn state(newest: &BTreeMap<&str, &Load>, home: Option<&str>, tree: Option<&Tree>
             .and_then(|sha| Some((tree.changes(&sha)?, sha)))
         {
             Some(((changed, untracked), sha)) => {
+                let dir = match load.dirs.as_slice() {
+                    [dir] => dir,
+                    _ => {
+                        built.reason = Some(NO_DIR);
+                        return built;
+                    }
+                };
+                if dir != "." {
+                    built.dir.clone_from(dir);
+                }
                 built.tree = if sha != tree.head {
                     "moved"
                 } else if changed.is_empty() {
@@ -269,17 +313,27 @@ fn state(newest: &BTreeMap<&str, &Load>, home: Option<&str>, tree: Option<&Tree>
 }
 
 impl Built {
-    /// Whether the file `document` (`<repo>:<path>`) differs from the commit.
+    /// Whether the file `document` (`<repo>:<path>`) differs from the commit,
+    /// or sits in a submodule that does.
     pub(super) fn stale(&self, document: &str) -> bool {
-        document.split_once(':').is_some_and(|(repo, path)| {
-            self.repo.as_deref() == Some(repo) && self.changed.contains(path)
-        })
+        let Some((repo, path)) = document.split_once(':') else {
+            return false;
+        };
+        if self.repo.as_deref() != Some(repo) {
+            return false;
+        }
+        let path = format!("{}{path}", self.dir);
+        self.changed.contains(&path)
+            || path
+                .match_indices('/')
+                .any(|(end, _)| self.changed.contains(&path[..end]))
     }
 
     /// The `built` object of a JSON answer.
     pub(super) fn json(&self) -> Value {
         let shown: Vec<&String> = self.changed.iter().take(CHANGED_SHOWN).collect();
         let mut object = json!({
+            "repo": self.repo,
             "commit": self.commit,
             "head": self.head,
             "tree": self.tree,
@@ -290,12 +344,20 @@ impl Built {
         if let Some(reason) = self.reason {
             object["reason"] = Value::from(reason);
         }
+        if !self.others.is_empty() {
+            object["unchecked_repos"] = json!(self.others);
+        }
         object
     }
 
     /// The `built` line of a text answer.
     pub(super) fn line(&self) -> String {
         let mut line = "built: ".to_string();
+        if let Some(repo) = &self.repo
+            && !self.others.is_empty()
+        {
+            line.push_str(&format!("repo {}, ", escape(repo)));
+        }
         if let Some(commit) = &self.commit {
             line.push_str(&format!("commit {}; ", escape(commit)));
         }
@@ -324,6 +386,10 @@ impl Built {
         }
         if self.untracked > 0 {
             line.push_str(&format!("; untracked: {}", self.untracked));
+        }
+        if !self.others.is_empty() {
+            let others: Vec<_> = self.others.iter().map(|r| escape(r)).collect();
+            line.push_str(&format!("; unchecked repos: {}", others.join(", ")));
         }
         line
     }

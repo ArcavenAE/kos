@@ -2102,7 +2102,11 @@ fn ingest_records_the_indexed_directory() {
     let co = w.go_checkout("kos");
     let index = || calls_index("kos", true, 0, &[(5, 1)]);
     w.load_go("kos", 1, &index(), &co);
-    w.load_go("kos", 2, &index(), &co.join("pkg"));
+    // Made in `pkg/`, so its one document is named from there.
+    let mut below = index();
+    below.documents.retain(|d| d.relative_path == "pkg/a.go");
+    below.documents[0].relative_path = "a.go".to_string();
+    w.load_go("kos", 2, &below, &co.join("pkg"));
     let store = FactStore::open(&w.db()).unwrap();
     let dir = |at: i64| {
         store
