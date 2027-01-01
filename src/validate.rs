@@ -872,6 +872,20 @@ pub(crate) fn validate_node(
             &mut warnings,
         );
     }
+    // `out_of_scope` targets resolve the same way but never fail the node
+    // (aae-orc-gq1c): what would be an error is reported as a warning.
+    for r in &node.out_of_scope {
+        let mut unresolved = Vec::new();
+        check_target(
+            "out_of_scope target",
+            &r.target,
+            known_ids,
+            citations,
+            &mut unresolved,
+            &mut warnings,
+        );
+        warnings.append(&mut unresolved);
+    }
     if let Some(p) = &node.provenance {
         for r in &p.promoted_from {
             check_target(

@@ -99,7 +99,7 @@ fn a_v03_provenance_block_has_the_new_provenance_fields_absent() {
 
 #[test]
 fn a_field_the_binary_does_not_know_still_parses_beside_the_new_ones() {
-    let text = format!("{V04}future_field: something later\nout_of_scope:\n  - x\n");
+    let text = format!("{V04}future_field: something later\nanother_future_field:\n  - x\n");
     let n = parse(&text);
     assert_eq!(n.examination, Some(Examination::Questioned));
     assert_eq!(n.id, "question-new");

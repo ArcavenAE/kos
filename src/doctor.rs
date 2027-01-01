@@ -236,6 +236,24 @@ fn check_graph(graph: &GraphSource, workspace: &Workspace, fix: bool) -> Result<
         }
     }
 
+    // Deliberate exclusions (aae-orc-gq1c): listed, and warned about when the
+    // target is missing, by the rule edge targets follow.
+    for node in &nodes {
+        for r in &node.out_of_scope {
+            ok(&format!("node {}: out of scope: {}", node.id, r.target));
+            let skipped = r.target.contains("::")
+                || r.target.starts_with("finding-")
+                || r.target.starts_with("brief-");
+            if !skipped && !node_ids.contains(&r.target) {
+                warn(&format!(
+                    "node {}: out_of_scope target '{}' not found in graph",
+                    node.id, r.target
+                ));
+                warnings += 1;
+            }
+        }
+    }
+
     if parse_errors > 0 {
         err(&format!(
             "{parse_errors} file(s) failed to parse and are invisible to every kos read path"
