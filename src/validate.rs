@@ -7,8 +7,8 @@ use crate::aging;
 use crate::error::{KosError, Result};
 use crate::findings::{self, FindingClass, FindingLoad};
 use crate::model::{
-    Commitment, Confidence, Examination, LEGAL_EDGE_TYPES, Node, NodeType, ProvenanceKind,
-    SourceGrade,
+    Commitment, Confidence, EdgeType, Examination, LEGAL_EDGE_TYPES, Node, NodeType,
+    ProvenanceKind, SourceGrade,
 };
 use crate::workspace::{KOS_DIR, MANIFEST_FILE, Workspace};
 
@@ -394,7 +394,7 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
                     .extend(aging.remove(&node.id).unwrap_or_default());
                 result
                     .warnings
-                    .extend(undermined_parent_warnings(node, &parents));
+                    .extend(undermined_parent_warnings(node, &parents, owner));
                 results.push(result);
             }
             LoadedNode::ParseError => {
@@ -818,18 +818,28 @@ fn undermined_reasons(parent: &Node) -> Vec<String> {
 /// parent that is a finding, unreadable, or in another graph is resolved for
 /// existence only (check 3c) and gives no warning here. A warning only, never a
 /// failure and never a move (SOUL section 8, ADR-007).
-fn undermined_parent_warnings(node: &Node, parents: &HashMap<&str, &Node>) -> Vec<String> {
-    node.conditional_on
+fn undermined_parent_warnings(
+    node: &Node,
+    parents: &HashMap<&str, &Node>,
+    owner: Option<&str>,
+) -> Vec<String> {
+    // Plain and own-graph `graph::` spellings name one parent, warned once.
+    let named: BTreeSet<&str> = node
+        .conditional_on
         .iter()
-        .filter_map(|r| {
-            let parent = parents.get(r.target.as_str())?;
+        .map(|r| aging::plain(&r.target, owner))
+        .collect();
+    named
+        .into_iter()
+        .filter_map(|target| {
+            let parent = parents.get(target)?;
             let reasons = undermined_reasons(parent);
             if reasons.is_empty() {
                 return None;
             }
             Some(format!(
                 "conditional_on parent '{}' is undermined ({}): this node's argument depends on it, so review it",
-                r.target,
+                target,
                 reasons.join(" and ")
             ))
         })
@@ -925,13 +935,18 @@ pub(crate) fn validate_node(
     }
     // The replacement checks read one graph, so say when a `replaces` target
     // that resolves is in another.
-    for r in &node.replaces {
-        if citations.names_another_graph(&r.target)
-            && citations.check(&r.target, known_ids) == Cited::Resolved
+    let by_field = node.replaces.iter().map(|r| ("replaces", r.target.clone()));
+    let by_edge = node
+        .all_edges()
+        .into_iter()
+        .filter(|e| e.edge_type == EdgeType::Supersedes)
+        .map(|e| ("supersedes", e.target));
+    for (spelling, target) in by_field.chain(by_edge) {
+        if citations.names_another_graph(&target)
+            && citations.check(&target, known_ids) == Cited::Resolved
         {
             warnings.push(format!(
-                "replaces target '{}' was not checked for its state: these checks look within one graph",
-                r.target
+                "{spelling} target '{target}' was not checked for its state: these checks look within one graph"
             ));
         }
     }

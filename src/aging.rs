@@ -14,7 +14,7 @@ use crate::model::{Confidence, EdgeType, Examination, Node};
 pub(crate) const DEFAULT_MAX_AGE_DAYS: u64 = 180;
 
 /// `target` without the `graph::` prefix that names this graph, `owner`.
-fn plain<'t>(target: &'t str, owner: Option<&str>) -> &'t str {
+pub(crate) fn plain<'t>(target: &'t str, owner: Option<&str>) -> &'t str {
     match target.split_once("::") {
         Some((graph, rest)) if owner.is_some_and(|o| o.eq_ignore_ascii_case(graph)) => rest,
         _ => target,
@@ -84,7 +84,7 @@ fn source_warnings(
     let conditional: BTreeSet<&str> = node
         .conditional_on
         .iter()
-        .map(|r| r.target.as_str())
+        .map(|r| plain(&r.target, owner))
         .collect();
     let mut sources: BTreeSet<String> = node
         .all_edges()
@@ -92,7 +92,7 @@ fn source_warnings(
         .filter(|e| e.edge_type.is_blocking())
         .map(|e| plain(&e.target, owner).to_string())
         .collect();
-    sources.extend(conditional.iter().map(|t| plain(t, owner).to_string()));
+    sources.extend(conditional.iter().map(ToString::to_string));
 
     let mut warnings = Vec::new();
     for source in &sources {
@@ -101,7 +101,6 @@ fn source_warnings(
         if by.is_some_and(|by| by.contains(node.id.as_str())) {
             continue;
         }
-        // The other warning reads `conditional_on` targets as they are written.
         if !conditional.contains(source.as_str())
             && by_id.get(source.as_str()).is_some_and(|n| ruled_out(n))
         {
@@ -117,28 +116,110 @@ fn source_warnings(
     warnings
 }
 
-/// The shortest chain of replacements from `start` back to itself, as the ids
-/// passed, each replacing the next.
-fn cycle<'a>(
-    start: &'a str,
-    replaces: &BTreeMap<&'a str, BTreeSet<&'a str>>,
-) -> Option<Vec<&'a str>> {
-    let mut seen = BTreeSet::new();
-    let mut paths = std::collections::VecDeque::from([vec![start]]);
-    while let Some(path) = paths.pop_front() {
-        let last = path.last()?;
-        for &next in replaces.get(last).into_iter().flatten() {
-            let mut longer = path.clone();
-            longer.push(next);
-            if next == start {
-                return Some(longer);
-            }
-            if seen.insert(next) {
-                paths.push_back(longer);
+/// How many ids a cycle warning names before it counts the rest.
+const CYCLE_SHOWN: usize = 20;
+
+/// For a stack of ids, where the least of any top part is, in constant time
+/// after a logarithmic push: `rows[i][j]` is the position of the least id of the
+/// `2^j` entries ending at `i`.
+#[derive(Default)]
+struct Stack<'a> {
+    ids: Vec<&'a str>,
+    rows: Vec<Vec<usize>>,
+}
+
+impl<'a> Stack<'a> {
+    fn least(&self, a: usize, b: usize) -> usize {
+        if self.ids[b] < self.ids[a] { b } else { a }
+    }
+
+    fn push(&mut self, id: &'a str) {
+        let at = self.ids.len();
+        self.ids.push(id);
+        let mut row = vec![at];
+        let mut half = 1;
+        while half * 2 <= at + 1 {
+            let level = row.len() - 1;
+            row.push(self.least(self.rows[at - half][level], row[level]));
+            half *= 2;
+        }
+        self.rows.push(row);
+    }
+
+    fn pop(&mut self) {
+        self.ids.pop();
+        self.rows.pop();
+    }
+
+    /// The position of the least id from `from` to the top.
+    fn least_from(&self, from: usize) -> usize {
+        let top = self.ids.len() - 1;
+        let level = (top - from + 1).ilog2() as usize;
+        self.least(
+            self.rows[from + (1 << level) - 1][level],
+            self.rows[top][level],
+        )
+    }
+
+    /// The warning for the cycle the ids from `from` to the top make, and the
+    /// id it is reported on, the first of them.
+    fn cycle(&self, from: usize) -> (&'a str, String) {
+        let first = self.least_from(from);
+        let length = self.ids.len() - from;
+        let shown: Vec<&str> = self.ids[first..]
+            .iter()
+            .chain(&self.ids[from..first])
+            .take(CYCLE_SHOWN)
+            .copied()
+            .collect();
+        let path = shown.join(" replaces ");
+        let rest = if length > CYCLE_SHOWN {
+            format!(" (and {} more)", length - CYCLE_SHOWN)
+        } else {
+            format!(" replaces {}", self.ids[first])
+        };
+        (self.ids[first], format!("replacement cycle: {path}{rest}"))
+    }
+}
+
+/// One warning for each cycle a depth-first pass over the replacements closes,
+/// with the id it is reported on. The pass visits each replacement once and
+/// keeps its own stack, so a long chain costs no more than its length.
+fn cycles<'a>(replaces: &BTreeMap<&'a str, BTreeSet<&'a str>>) -> Vec<(&'a str, String)> {
+    let next = |id| replaces.get(id).into_iter().flatten().copied();
+    // Where an id sits on the stack, or `None` once it is done with.
+    let mut seen: BTreeMap<&str, Option<usize>> = BTreeMap::new();
+    let mut stack = Stack::default();
+    let mut found = Vec::new();
+    for &root in replaces.keys() {
+        if seen.contains_key(root) {
+            continue;
+        }
+        seen.insert(root, Some(0));
+        stack.push(root);
+        let mut pending = vec![next(root)];
+        while let Some(targets) = pending.last_mut() {
+            match targets.next() {
+                Some(target) => match seen.get(target) {
+                    Some(Some(from)) => found.push(stack.cycle(*from)),
+                    Some(None) => {}
+                    None => {
+                        seen.insert(target, Some(stack.ids.len()));
+                        stack.push(target);
+                        pending.push(next(target));
+                    }
+                },
+                None => {
+                    if let Some(&done) = stack.ids.last() {
+                        seen.insert(done, None);
+                    }
+                    stack.pop();
+                    pending.pop();
+                }
             }
         }
     }
-    None
+    found
 }
 
 /// Every warning of this module, by node id.
@@ -175,10 +256,10 @@ pub(crate) fn warnings(
                 node.confidence
             ));
         }
-        if let Some(path) = cycle(&node.id, &replaces) {
-            warnings.push(format!("replacement cycle: {}", path.join(" replaces ")));
-        }
         found.insert(node.id.clone(), warnings);
+    }
+    for (id, warning) in cycles(&replaces) {
+        found.entry(id.to_string()).or_default().push(warning);
     }
     found
 }
