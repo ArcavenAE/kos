@@ -163,8 +163,9 @@ The new verbs (`notice`, `demote`, `recant`, `resurrect`) and the renderer
   Default: questioned x floating, since a placeholder is an honest marker of
   something unknown with nothing resting on it yet.
 - **r6, out_of_scope.** Built by aae-orc-gq1c after this note. When the note was
-  written, the ratified field shape was not built. `kos orient` shows it for
-  bedrock, frontier and graveyard nodes; in a finding file it is not shown and
+  written, the ratified field shape was not built. In the `_kos` layouts `kos orient` shows
+  it for bedrock, frontier and graveyard nodes (in the legacy `nodes/` layout,
+  only on matching frontier questions); in a finding file it is not shown and
   its target is not checked. It
   could ride in v0.4 at no extra migration cost, since it is optional and
   needs no backfill. Default: leave it to gq1c, and say so to whoever picks up
