@@ -1,0 +1,244 @@
+//! The `checked_on` and `replaces` node fields and the three warnings
+//! `kos validate` gives from them (aae-orc-eym4j). All of them are warnings:
+//! none changes the exit status.
+//!
+//! - A node whose `checked_on` date is older than the graph's maximum age.
+//! - A node that rests on a ruled-out or replaced source.
+//! - A replaced node that is still live, and a cycle of replacements.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn write(path: &Path, content: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+/// A standalone graph; `extra` is appended to its manifest.
+fn graph(root: &Path, extra: &str) {
+    write(
+        &root.join("_kos/kos.yaml"),
+        &format!("graph_id: fixture\nscope: repo\nschema_version: '0.4'\n{extra}"),
+    );
+}
+
+fn node(root: &Path, id: &str, confidence: &str, extra: &str) {
+    write(
+        &root.join(format!("_kos/nodes/{confidence}/{id}.yaml")),
+        &format!(
+            "id: {id}\ntype: element\nconfidence: {confidence}\ntitle: t\ncontent: c\n{extra}"
+        ),
+    );
+}
+
+/// `kos validate`, which must pass, as text.
+fn validate(root: &Path) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_kos"))
+        .current_dir(root)
+        .arg("validate")
+        .env_remove("KOS_WORKSPACE")
+        .output()
+        .expect("run kos");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "a warning never fails: {text}");
+    text
+}
+
+/// The warnings printed under `id`.
+fn warnings(text: &str, id: &str) -> Vec<String> {
+    let mut lines = text.lines();
+    let head = format!("  WARN  {id}");
+    if !lines.any(|l| l == head) {
+        return Vec::new();
+    }
+    lines
+        .map_while(|l| l.trim_start().strip_prefix("⚠ "))
+        .map(str::to_string)
+        .collect()
+}
+
+fn today() -> String {
+    jiff::tz::Offset::UTC
+        .to_datetime(jiff::Timestamp::now())
+        .date()
+        .to_string()
+}
+
+#[test]
+fn a_checked_on_date_past_the_maximum_age_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(
+        tmp.path(),
+        "elem-old",
+        "bedrock",
+        "checked_on: 2000-01-01\n",
+    );
+    node(
+        tmp.path(),
+        "elem-new",
+        "bedrock",
+        &format!("checked_on: {}\n", today()),
+    );
+    node(tmp.path(), "elem-none", "bedrock", "");
+    let out = validate(tmp.path());
+    let old = warnings(&out, "elem-old");
+    assert_eq!(old.len(), 1, "{out}");
+    assert!(
+        old[0].starts_with("checked_on 2000-01-01 is ")
+            && old[0].ends_with(" days old (the maximum is 180): check it again"),
+        "{old:?}"
+    );
+    assert!(warnings(&out, "elem-new").is_empty(), "{out}");
+    assert!(warnings(&out, "elem-none").is_empty(), "{out}");
+}
+
+#[test]
+fn the_manifest_sets_the_maximum_age() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "checked_on_max_age_days: 100000\n");
+    node(
+        tmp.path(),
+        "elem-old",
+        "bedrock",
+        "checked_on: 2000-01-01\n",
+    );
+    node(tmp.path(), "elem-bad", "bedrock", "checked_on: last week\n");
+    let out = validate(tmp.path());
+    assert!(warnings(&out, "elem-old").is_empty(), "{out}");
+    assert_eq!(
+        warnings(&out, "elem-bad"),
+        ["checked_on 'last week' is not a date (YYYY-MM-DD)"],
+        "{out}"
+    );
+}
+
+#[test]
+fn a_node_that_rests_on_a_ruled_out_source_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "grv-gone", "graveyard", "");
+    node(
+        tmp.path(),
+        "elem-a",
+        "frontier",
+        "edges:\n  - target: grv-gone\n    type: derives\n",
+    );
+    node(
+        tmp.path(),
+        "elem-note",
+        "frontier",
+        "edges:\n  - target: grv-gone\n    type: contradicts\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-a"),
+        ["rests on 'grv-gone', which is ruled out"],
+        "{out}"
+    );
+    assert!(warnings(&out, "elem-note").is_empty(), "{out}");
+}
+
+#[test]
+fn a_node_that_rests_on_a_replaced_source_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "elem-old", "frontier", "");
+    // The replacement derives from what it replaces, which is no fault.
+    node(
+        tmp.path(),
+        "elem-new",
+        "frontier",
+        "replaces:\n  - target: elem-old\nedges:\n  - target: elem-old\n    type: derives\n",
+    );
+    node(
+        tmp.path(),
+        "elem-user",
+        "frontier",
+        "conditional_on:\n  - target: elem-old\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-user"),
+        ["rests on 'elem-old', which is replaced by 'elem-new'"],
+        "{out}"
+    );
+    assert!(warnings(&out, "elem-new").is_empty(), "{out}");
+}
+
+#[test]
+fn a_replaced_node_that_is_still_live_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(tmp.path(), "elem-live", "bedrock", "");
+    node(tmp.path(), "elem-retired", "graveyard", "");
+    node(
+        tmp.path(),
+        "elem-by-field",
+        "bedrock",
+        "replaces:\n  - target: elem-live\n  - target: elem-retired\n",
+    );
+    node(
+        tmp.path(),
+        "elem-by-edge",
+        "bedrock",
+        "edges:\n  - target: elem-live\n    type: supersedes\n",
+    );
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-live"),
+        ["replaced by 'elem-by-edge', 'elem-by-field' but still bedrock"],
+        "{out}"
+    );
+    assert!(warnings(&out, "elem-retired").is_empty(), "{out}");
+}
+
+#[test]
+fn a_cycle_of_replacements_warns_on_each_member() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    for (id, target) in [
+        ("elem-a", "elem-b"),
+        ("elem-b", "elem-c"),
+        ("elem-c", "elem-a"),
+    ] {
+        node(
+            tmp.path(),
+            id,
+            "graveyard",
+            &format!("replaces:\n  - target: {target}\n"),
+        );
+    }
+    let out = validate(tmp.path());
+    assert_eq!(
+        warnings(&out, "elem-a"),
+        ["replacement cycle: elem-a replaces elem-b replaces elem-c replaces elem-a"],
+        "{out}"
+    );
+    assert_eq!(warnings(&out, "elem-b").len(), 1, "{out}");
+    assert_eq!(warnings(&out, "elem-c").len(), 1, "{out}");
+}
+
+#[test]
+fn a_replaces_target_that_does_not_resolve_only_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    graph(tmp.path(), "");
+    node(
+        tmp.path(),
+        "elem-a",
+        "frontier",
+        "replaces:\n  - target: fixture::elem-gone\n",
+    );
+    let out = validate(tmp.path());
+    let got = warnings(&out, "elem-a");
+    assert!(
+        got.len() == 1
+            && got[0].starts_with("replaces target 'fixture::elem-gone' does not resolve"),
+        "{out}"
+    );
+}
