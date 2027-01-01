@@ -108,9 +108,16 @@ fn occ(path: &str, symbol: &str, n: u32, definition: bool, enclosing: Option<&st
     }
 }
 
-/// Load the graph of `kos` at `at` as built from `commit`: `F` defined in
-/// `src/a.rs`, `G` in `src/b.rs` calling it, one implementer and one package.
+/// Load the graph of `kos` at `at` as built from `commit` at the checkout's
+/// root: `F` defined in `src/a.rs`, `G` in `src/b.rs` calling it, one
+/// implementer and one package.
 fn load(db: &Path, at: i64, commit: &str) {
+    load_below(db, at, commit, Some("."));
+}
+
+/// [`load`] of an index made in `dir` of the checkout (`.` for its root, a
+/// path ending `/` below it, `None` for a store that does not say).
+fn load_below(db: &Path, at: i64, commit: &str, dir: Option<&str>) {
     let mut store = FactStore::open(db).unwrap();
     let load = format!("load/kos@{at}");
     let facts = [
@@ -122,6 +129,10 @@ fn load(db: &Path, at: i64, commit: &str) {
         Fact::new(&load, "prov/repo", "kos"),
         Fact::new(&load, "prov/commit", commit),
     ];
+    let mut facts = facts.to_vec();
+    if let Some(dir) = dir {
+        facts.push(Fact::new(format!("{load}/dir"), "prov/dir", dir));
+    }
     store
         .apply_load(
             Version::new(at),
@@ -204,7 +215,7 @@ fn every_answer_states_the_commit_its_store_was_built_at() {
         assert_eq!(
             trailer["built"],
             json!({
-                "commit": head, "head": head, "tree": "current",
+                "repo": "kos", "commit": head, "head": head, "tree": "current",
                 "changed": [], "changed_count": 0, "untracked_count": 0
             }),
             "{verb}"
@@ -350,4 +361,128 @@ fn a_load_with_two_commits_is_stated_unchecked() {
     assert_eq!(built["reason"], "the load holds two commits");
     let commit = built["commit"].as_str().unwrap_or_default();
     assert!(commit.contains(&head) && commit.contains(&other), "{built}");
+}
+
+/// Load `repo`, which depends on serde, at `at`, with no positions.
+fn load_other(db: &Path, at: i64, repo: &str, commit: &str) {
+    let mut store = FactStore::open(db).unwrap();
+    let load = format!("load/{repo}@{at}");
+    store
+        .assert_facts(
+            Version::new(at),
+            &[
+                Fact::new(repo, "code/depends_on", "cargo serde 1.0"),
+                Fact::new(&load, "prov/repo", repo),
+                Fact::new(&load, "prov/commit", commit),
+            ],
+        )
+        .unwrap();
+}
+
+#[test]
+fn with_several_repos_the_statement_names_its_repo_and_the_others() {
+    let (_dir, db, root, head) = world();
+    load_other(&db, 2, "marvel", &"3".repeat(40));
+    let (_, trailer) = ask(&root, &db, "dependents", "serde 1.0", &[]);
+    assert_eq!(trailer["built"]["repo"], "kos", "{trailer}");
+    assert_eq!(trailer["built"]["unchecked_repos"], json!(["marvel"]));
+    assert_eq!(
+        built_line(&root, &db, "refs", "m/F()."),
+        format!("built: repo kos, commit {head}; tree current; unchecked repos: marvel")
+    );
+}
+
+#[test]
+fn reading_for_this_clone_does_not_roll_another_repo_back() {
+    let (_dir, db, root, _) = world();
+    let next = "4".repeat(40);
+    load(&db, 2, &next);
+    load_other(&db, 3, "marvel", &"3".repeat(40));
+    let (rows, trailer) = ask(&root, &db, "dependents", "serde 1.0", &[]);
+    assert_eq!(trailer["at"], 3, "marvel's load at 3 is read: {trailer}");
+    assert!(rows.iter().any(|r| r["repo"] == "marvel"), "{rows:?}");
+    assert_eq!(trailer["built"]["commit"], next.as_str(), "{trailer}");
+    assert_ne!(trailer["built"]["tree"], "current", "{trailer}");
+}
+
+/// A checkout whose indexed directory is `sub/`, and a store loaded from it.
+fn world_below() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("checkout");
+    write(&root.join("sub/src/a.rs"), "fn f() {}\n");
+    write(&root.join("sub/src/b.rs"), "fn g() { f() }\n");
+    write(&root.join("outside.rs"), "\n");
+    git(&root, &["init", "-q"]);
+    let head = commit(&root);
+    let db = dir.path().join("code.db");
+    load_below(&db, 1, &head, Some("sub/"));
+    (dir, db, root)
+}
+
+fn stale_documents(rows: &[Value]) -> Vec<&str> {
+    rows.iter()
+        .filter(|r| r["stale"] == true)
+        .filter_map(|r| r["document"].as_str())
+        .collect()
+}
+
+#[test]
+fn an_index_below_the_root_marks_its_changed_row_without_checkout() {
+    let (_dir, db, root) = world_below();
+    write(&root.join("sub/src/b.rs"), "fn g() {}\n");
+    let (rows, _) = ask(&root, &db, "refs", "m/F().", &[]);
+    assert_eq!(stale_documents(&rows), ["kos:src/b.rs"]);
+}
+
+#[test]
+fn an_edit_outside_a_subdirectory_checkout_is_not_current() {
+    let (_dir, db, root) = world_below();
+    write(&root.join("outside.rs"), "// changed\n");
+    let sub = root.join("sub");
+    let built = built(&root, &db, &["--checkout", sub.to_str().unwrap()]);
+    assert_eq!(built["tree"], "dirty", "{built}");
+    assert_eq!(built["changed"], json!(["outside.rs"]));
+}
+
+#[test]
+fn a_load_with_no_recorded_directory_is_unchecked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, head) = checkout(dir.path());
+    let db = dir.path().join("code.db");
+    load_below(&db, 1, &head, None);
+    let built = built(&root, &db, &[]);
+    assert_eq!(built["tree"], "unchecked", "{built}");
+    assert_eq!(
+        built["reason"],
+        "the store does not record the indexed directory"
+    );
+}
+
+#[test]
+fn a_row_inside_a_changed_submodule_is_marked_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, _) = checkout(dir.path());
+    // A gitlink at `src/a.rs`'s sibling path `vendor`, holding its own repo.
+    let vendor = root.join("vendor");
+    write(&vendor.join("lib.rs"), "\n");
+    git(&vendor, &["init", "-q"]);
+    let pinned = commit(&vendor);
+    let entry = format!("160000,{pinned},vendor");
+    git(&root, &["update-index", "--add", "--cacheinfo", &entry]);
+    git(&root, &["commit", "-q", "-m", "fixture"]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let db = dir.path().join("code.db");
+    load(&db, 1, &head);
+    let mut store = FactStore::open(&db).unwrap();
+    store
+        .assert_facts(
+            Version::new(1),
+            &[Fact::new("kos:vendor/lib.rs", "code/references", F)],
+        )
+        .unwrap();
+    drop(store);
+    write(&vendor.join("lib.rs"), "// moved\n");
+    commit(&vendor);
+    let (rows, _) = ask(&root, &db, "refs", "m/F().", &[]);
+    assert_eq!(stale_documents(&rows), ["kos:vendor/lib.rs"]);
 }

@@ -2094,6 +2094,25 @@ fn ordinal_is_source_order_not_index_order() {
     assert_eq!(places, vec![(0, 5, 1), (1, 5, 8), (2, 9, 1)]);
 }
 
+// aae-orc-hypo3: a read can only compare paths if it knows where the index
+// was made.
+#[test]
+fn ingest_records_the_indexed_directory() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    let index = || calls_index("kos", true, 0, &[(5, 1)]);
+    w.load_go("kos", 1, &index(), &co);
+    w.load_go("kos", 2, &index(), &co.join("pkg"));
+    let store = FactStore::open(&w.db()).unwrap();
+    let dir = |at: i64| {
+        store
+            .values_of(&format!("load/kos@{at}/dir"), "prov/dir", Version::new(2))
+            .unwrap()
+    };
+    assert_eq!(dir(1), ["."]);
+    assert_eq!(dir(2), ["pkg/"]);
+}
+
 // 20
 #[test]
 fn removed_occurrence_is_retracted() {
