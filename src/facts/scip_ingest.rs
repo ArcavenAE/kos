@@ -23,7 +23,9 @@
 //!
 //! - The entity `load/<repo>@<at>` carries six values (`prov/repo`,
 //!   `prov/commit`, `prov/indexer`, `prov/indexer_version`,
-//!   `prov/index_sha256`, `prov/grade`). It is asserted at the load's version
+//!   `prov/index_sha256`, `prov/grade`). Beside it, `load/<repo>@<at>/dir`
+//!   carries `prov/dir`, the directory of the checkout the index was made in.
+//!   The entity is asserted at the load's version
 //!   and never retracted, so a `code/` row's provenance is its repo's load
 //!   entity at the row's start version, and at its end version for an ended
 //!   row. The store has no provenance column, and putting provenance in a
