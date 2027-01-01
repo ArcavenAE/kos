@@ -9,8 +9,10 @@
 //! `current`, `moved`, `dirty`, and `unchecked`, which always gives its reason.
 //!
 //! The whole repository is compared, whatever directory was indexed or named,
-//! and a row is matched by the directory the load records. The statement is
-//! about one repository; a store of several names the others as unchecked.
+//! and a row is matched by the directory the load records. A store of several
+//! repositories gets one statement for each, the checkout's first. A changed
+//! submodule is listed once, by its path: its checked-out commit or its files
+//! differ, and every row inside it is stale.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -40,9 +42,13 @@ struct Load {
     dirs: Vec<String>,
 }
 
-/// The statement one answer carries.
-pub(super) struct Built {
-    /// The repo whose load is stated, when the read can tell.
+/// What one answer says it was built at: a statement for each repo in the
+/// store, the checkout's first, and one with no repo for a store that records
+/// no load.
+pub(super) struct Built(Vec<Statement>);
+
+/// What one repo's load was built at.
+struct Statement {
     repo: Option<String>,
     commit: Option<String>,
     head: Option<String>,
@@ -53,8 +59,6 @@ pub(super) struct Built {
     untracked: usize,
     /// What document paths are relative to, from the git root.
     dir: String,
-    /// The other repos of the store, which this statement says nothing about.
-    others: Vec<String>,
 }
 
 /// A git checkout a statement is checked against.
@@ -89,6 +93,12 @@ impl Tree {
             return None;
         }
         resolve_commit(&self.root, commit)
+    }
+
+    /// Whether the stored name, full or short, is the commit at `HEAD`.
+    fn at_head(&self, commit: &str) -> bool {
+        self.head.starts_with(&commit.to_ascii_lowercase())
+            && self.resolve(commit).is_some_and(|sha| sha == self.head)
     }
 
     /// The tracked files that differ from `commit`, and the number of untracked
@@ -195,7 +205,7 @@ pub(super) fn open(
     let at_head = match (&tree, at) {
         (Some(tree), None) => all
             .iter()
-            .filter(|l| l.commits.contains(&tree.head))
+            .filter(|l| l.commits.iter().any(|c| tree.at_head(c)))
             .max_by_key(|l| l.version),
         _ => None,
     };
@@ -220,88 +230,76 @@ pub(super) fn open(
     for load in &visible {
         newest.entry(&load.repo).or_insert(load);
     }
-    // The checkout's repo is the one whose loads name commits this clone has; a
-    // store of one repo needs no search.
-    let home = at_head
-        .as_deref()
-        .or_else(|| {
-            let tree = tree.as_ref()?;
-            visible
-                .iter()
-                .find(|l| l.commits.iter().any(|c| tree.resolve(c).is_some()))
-                .map(|l| l.repo.as_str())
-        })
-        .or_else(|| {
-            (newest.len() == 1)
-                .then(|| newest.keys().next().copied())
-                .flatten()
-        });
+    // The checkout's repo, stated first, is the one whose loads name commits
+    // this clone has.
+    let home = at_head.as_deref().or_else(|| {
+        let tree = tree.as_ref()?;
+        visible
+            .iter()
+            .find(|l| l.commits.iter().any(|c| tree.resolve(c).is_some()))
+            .map(|l| l.repo.as_str())
+    });
 
-    let mut built = state(&newest, home, tree.as_ref());
-    if let Some(home) = home {
-        built.others = newest
-            .keys()
-            .filter(|repo| **repo != home)
-            .map(ToString::to_string)
-            .collect();
+    let mut statements: Vec<Statement> = newest
+        .iter()
+        .map(|(repo, load)| {
+            state(
+                Some(repo),
+                load.commits.as_slice(),
+                &load.dirs,
+                tree.as_ref(),
+            )
+        })
+        .collect();
+    statements.sort_by_key(|s| s.repo.as_deref() != home);
+    if statements.is_empty() {
+        statements.push(state(None, &[], &[], tree.as_ref()));
     }
-    Ok((store, version, built))
+    Ok((store, version, Built(statements)))
 }
 
-fn state(newest: &BTreeMap<&str, &Load>, home: Option<&str>, tree: Option<&Tree>) -> Built {
-    let mut built = Built {
-        repo: home.map(str::to_string),
-        commit: None,
+fn state(
+    repo: Option<&str>,
+    commits: &[String],
+    dirs: &[String],
+    tree: Option<&Tree>,
+) -> Statement {
+    let mut statement = Statement {
+        repo: repo.map(str::to_string),
+        commit: (!commits.is_empty()).then(|| commits.join(", ")),
         head: tree.map(|t| t.head.clone()),
         tree: "unchecked",
         reason: None,
         changed: BTreeSet::new(),
         untracked: 0,
         dir: String::new(),
-        others: Vec::new(),
     };
-    let commits: Vec<String> = match home.and_then(|repo| newest.get(repo)) {
-        Some(load) => load.commits.clone(),
-        None => newest
-            .values()
-            .flat_map(|l| l.commits.iter().map(|c| format!("{}@{c}", l.repo)))
-            .collect(),
-    };
-    built.commit = (!commits.is_empty()).then(|| commits.join(", "));
-    let Some(load) = home.and_then(|repo| newest.get(repo)) else {
-        built.reason = Some(match (&built.commit, tree) {
-            (None, _) => NO_COMMIT,
-            (Some(_), None) => NO_CHECKOUT,
-            (Some(_), Some(_)) => NOT_IN_CLONE,
-        });
-        return built;
-    };
-    built.reason = match (load.commits.as_slice(), tree) {
+    statement.reason = match (commits, tree) {
         ([], _) => Some(NO_COMMIT),
         ([commit], Some(tree)) => match tree
             .resolve(commit)
             .and_then(|sha| Some((tree.changes(&sha)?, sha)))
         {
             Some(((changed, untracked), sha)) => {
-                let dir = match load.dirs.as_slice() {
+                let dir = match dirs {
                     [dir] => dir,
                     _ => {
-                        built.reason = Some(NO_DIR);
-                        return built;
+                        statement.reason = Some(NO_DIR);
+                        return statement;
                     }
                 };
                 if dir != "." {
-                    built.dir.clone_from(dir);
+                    statement.dir.clone_from(dir);
                 }
-                built.tree = if sha != tree.head {
+                statement.tree = if sha != tree.head {
                     "moved"
                 } else if changed.is_empty() {
                     "current"
                 } else {
                     "dirty"
                 };
-                built.changed = changed;
-                built.untracked = untracked;
+                statement.changed = changed;
+                statement.untracked = untracked;
                 None
             }
             None => Some(NOT_IN_CLONE),
@@ -309,19 +307,47 @@ fn state(newest: &BTreeMap<&str, &Load>, home: Option<&str>, tree: Option<&Tree>
         ([_], None) => Some(NO_CHECKOUT),
         _ => Some(TWO_COMMITS),
     };
-    built
+    statement
 }
 
 impl Built {
-    /// Whether the file `document` (`<repo>:<path>`) differs from the commit,
-    /// or sits in a submodule that does.
+    /// Whether the file `document` (`<repo>:<path>`) is stale by its repo's
+    /// statement.
     pub(super) fn stale(&self, document: &str) -> bool {
-        let Some((repo, path)) = document.split_once(':') else {
-            return false;
-        };
-        if self.repo.as_deref() != Some(repo) {
-            return false;
+        document.split_once(':').is_some_and(|(repo, path)| {
+            self.0
+                .iter()
+                .any(|s| s.repo.as_deref() == Some(repo) && s.stale(path))
+        })
+    }
+
+    /// The `built` object of a JSON answer: the first statement, with the
+    /// statements of other repos under `others`.
+    pub(super) fn json(&self) -> Value {
+        let mut objects = self.0.iter().map(Statement::json);
+        let mut object = objects.next().unwrap_or_default();
+        let others: Vec<Value> = objects.collect();
+        if !others.is_empty() {
+            object["others"] = Value::Array(others);
         }
+        object
+    }
+
+    /// The `built` lines of a text answer, one for each statement.
+    pub(super) fn line(&self) -> String {
+        let named = self.0.len() > 1;
+        self.0
+            .iter()
+            .map(|s| s.line(named))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+impl Statement {
+    /// Whether `path`, as the index names it, differs from the commit or sits
+    /// in a submodule that does.
+    fn stale(&self, path: &str) -> bool {
         let path = format!("{}{path}", self.dir);
         self.changed.contains(&path)
             || path
@@ -329,8 +355,7 @@ impl Built {
                 .any(|(end, _)| self.changed.contains(&path[..end]))
     }
 
-    /// The `built` object of a JSON answer.
-    pub(super) fn json(&self) -> Value {
+    fn json(&self) -> Value {
         let shown: Vec<&String> = self.changed.iter().take(CHANGED_SHOWN).collect();
         let mut object = json!({
             "repo": self.repo,
@@ -344,17 +369,14 @@ impl Built {
         if let Some(reason) = self.reason {
             object["reason"] = Value::from(reason);
         }
-        if !self.others.is_empty() {
-            object["unchecked_repos"] = json!(self.others);
-        }
         object
     }
 
-    /// The `built` line of a text answer.
-    pub(super) fn line(&self) -> String {
+    /// One `built` line, naming its repo when the answer states several.
+    fn line(&self, named: bool) -> String {
         let mut line = "built: ".to_string();
         if let Some(repo) = &self.repo
-            && !self.others.is_empty()
+            && named
         {
             line.push_str(&format!("repo {}, ", escape(repo)));
         }
@@ -386,10 +408,6 @@ impl Built {
         }
         if self.untracked > 0 {
             line.push_str(&format!("; untracked: {}", self.untracked));
-        }
-        if !self.others.is_empty() {
-            let others: Vec<_> = self.others.iter().map(|r| escape(r)).collect();
-            line.push_str(&format!("; unchecked repos: {}", others.join(", ")));
         }
         line
     }

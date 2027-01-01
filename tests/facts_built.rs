@@ -363,7 +363,8 @@ fn a_load_with_two_commits_is_stated_unchecked() {
     assert!(commit.contains(&head) && commit.contains(&other), "{built}");
 }
 
-/// Load `repo`, which depends on serde, at `at`, with no positions.
+/// Load `repo`, which depends on serde, at `at`, indexed at the root, with no
+/// positions.
 fn load_other(db: &Path, at: i64, repo: &str, commit: &str) {
     let mut store = FactStore::open(db).unwrap();
     let load = format!("load/{repo}@{at}");
@@ -374,6 +375,7 @@ fn load_other(db: &Path, at: i64, repo: &str, commit: &str) {
                 Fact::new(repo, "code/depends_on", "cargo serde 1.0"),
                 Fact::new(&load, "prov/repo", repo),
                 Fact::new(&load, "prov/commit", commit),
+                Fact::new(format!("{load}/dir"), "prov/dir", "."),
             ],
         )
         .unwrap();
