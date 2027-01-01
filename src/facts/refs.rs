@@ -18,8 +18,8 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use super::cli::{ReadArgs, escape, open_existing, refuse};
-use super::read::{REFS, read_version, resolve};
+use super::cli::{ReadArgs, escape, refuse};
+use super::read::{REFS, resolve};
 use super::{FactStore, Version};
 use crate::error::Result;
 
@@ -283,8 +283,7 @@ fn gather(store: &FactStore, symbol: &str, version: Version) -> Result<Answer> {
 }
 
 pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
-    let store = open_existing(args.db)?;
-    let version = read_version(&store, args.db, args.at)?;
+    let (store, version, built) = super::built::open(args.db, args.at, checkout)?;
     let symbol = resolve(&REFS, &store, version, args.query)?;
     let mut checkout = checkout.map(Checkout::open).transpose()?;
     let Answer {
@@ -355,18 +354,18 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
     let mut w = BufWriter::new(io::stdout().lock());
     if args.json {
         for (row, source) in rows.iter().zip(&sources) {
-            writeln!(
-                w,
-                "{}",
-                json!({
-                    REFS.item: row.document,
-                    "line": row.at.map(|(line, _)| line),
-                    "col": row.at.map(|(_, col)| col),
-                    "role": row.role(),
-                    "enclosing": row.enclosing,
-                    "source": source,
-                })
-            )?;
+            let mut record = json!({
+                REFS.item: row.document,
+                "line": row.at.map(|(line, _)| line),
+                "col": row.at.map(|(_, col)| col),
+                "role": row.role(),
+                "enclosing": row.enclosing,
+                "source": source,
+            });
+            if built.stale(&row.document) {
+                record["stale"] = Value::Bool(true);
+            }
+            writeln!(w, "{record}")?;
         }
         let mut trailer = Map::new();
         trailer.insert("query".into(), Value::from(args.query));
@@ -379,6 +378,7 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
         trailer.insert("lines".into(), Value::from(lines));
         trailer.insert("without_positions".into(), Value::from(unplaced));
         trailer.insert("notes".into(), json!(notes));
+        trailer.insert("built".into(), built.json());
         writeln!(w, "{}", Value::Object(trailer))?;
         w.flush()?;
         return Ok(());
@@ -405,9 +405,15 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
         counted(files, "file"),
         counted(defs, "def"),
     )?;
+    writeln!(w, "{}", built.line())?;
     for (row, source) in rows.iter().zip(&sources) {
         let document = escape(&row.document);
         let role = row.role();
+        let stale = if built.stale(&row.document) {
+            "\tstale"
+        } else {
+            ""
+        };
         match row.at {
             Some((line, _)) => {
                 let enclosing = row.enclosing.as_deref().map_or("-".to_string(), escape);
@@ -415,9 +421,9 @@ pub(super) fn run(args: &ReadArgs<'_>, checkout: Option<&Path>) -> Result<()> {
                 if let Some(source) = source {
                     write!(w, "\t{}", escape(source.trim()))?;
                 }
-                writeln!(w)?;
+                writeln!(w, "{stale}")?;
             }
-            None => writeln!(w, "{document}\t{role}\twithout positions")?,
+            None => writeln!(w, "{document}\t{role}\twithout positions{stale}")?,
         }
     }
     for note in &notes {

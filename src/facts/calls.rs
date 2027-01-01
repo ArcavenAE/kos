@@ -16,8 +16,9 @@ use std::io::{self, BufWriter, Write};
 
 use serde_json::{Map, Value, json};
 
-use super::cli::{WalkArgs, escape, open_existing};
-use super::read::{REFS, read_version, resolve};
+use super::built::Built;
+use super::cli::{WalkArgs, escape};
+use super::read::{REFS, resolve};
 use super::refs::{
     Checkout, NO_CHECKOUT, Positions, counted, never_placed, not_placed, positions_at, repo_of,
 };
@@ -447,13 +448,12 @@ struct Answer {
     groups: Option<Value>,
 }
 
-/// The store, the version and the symbol a verb reads.
-fn open(args: &WalkArgs<'_>) -> Result<(FactStore, Version, String)> {
+/// The store, the version, the symbol a verb reads and what it was built at.
+fn open(args: &WalkArgs<'_>) -> Result<(FactStore, Version, String, Built)> {
     let read = &args.read;
-    let store = open_existing(read.db)?;
-    let version = read_version(&store, read.db, read.at)?;
+    let (store, version, built) = super::built::open(read.db, read.at, args.checkout)?;
     let symbol = resolve(&REFS, &store, version, read.query)?;
-    Ok((store, version, symbol))
+    Ok((store, version, symbol, built))
 }
 
 /// The repos that define `symbol`, or those in the answer when none does.
@@ -550,7 +550,7 @@ fn walk_users(
 }
 
 pub(super) fn callers(args: &WalkArgs<'_>) -> Result<()> {
-    let (store, version, symbol) = open(args)?;
+    let (store, version, symbol, built) = open(args)?;
     let mut reader = Reader::new(&store, version, args.work)?;
     let home = home_repos(&mut reader, &symbol)?;
     let (mut rows, documents, deeper) =
@@ -588,11 +588,11 @@ pub(super) fn callers(args: &WalkArgs<'_>) -> Result<()> {
         dispatch_edges,
         groups: None,
     };
-    print(args, &reader, answer)
+    print(args, &reader, answer, &built)
 }
 
 pub(super) fn callees(args: &WalkArgs<'_>) -> Result<()> {
-    let (store, version, symbol) = open(args)?;
+    let (store, version, symbol, built) = open(args)?;
     let mut reader = Reader::new(&store, version, args.work)?;
     let home = home_repos(&mut reader, &symbol)?;
     let applies = args.all || is_method(&symbol);
@@ -651,7 +651,7 @@ pub(super) fn callees(args: &WalkArgs<'_>) -> Result<()> {
         dispatch_edges,
         groups: None,
     };
-    print(args, &reader, answer)
+    print(args, &reader, answer, &built)
 }
 
 /// Where `implementer` is defined: its definition's site, else the document
@@ -690,7 +690,7 @@ fn implementer_row(reader: &mut Reader<'_>, implementer: String) -> Result<Row> 
 }
 
 pub(super) fn impact(args: &WalkArgs<'_>) -> Result<()> {
-    let (store, version, symbol) = open(args)?;
+    let (store, version, symbol, built) = open(args)?;
     let mut reader = Reader::new(&store, version, args.work)?;
     let home = home_repos(&mut reader, &symbol)?;
     let (symbols, documents, deeper) = walk_users(&mut reader, &symbol, args.depth, false, false)?;
@@ -794,7 +794,7 @@ pub(super) fn impact(args: &WalkArgs<'_>) -> Result<()> {
         dispatch_edges,
         groups: Some(groups),
     };
-    print(args, &reader, answer)
+    print(args, &reader, answer, &built)
 }
 
 /// The heading `impact` prints above a group.
@@ -808,7 +808,7 @@ fn heading(group: Group) -> Option<&'static str> {
     }
 }
 
-fn print(args: &WalkArgs<'_>, reader: &Reader<'_>, answer: Answer) -> Result<()> {
+fn print(args: &WalkArgs<'_>, reader: &Reader<'_>, answer: Answer, built: &Built) -> Result<()> {
     let mut checkout = args.checkout.map(Checkout::open).transpose()?;
     let commits = reader.commits();
     // One repo: its commit. Several: each as `<repo>@<commit>`.
@@ -866,7 +866,11 @@ fn print(args: &WalkArgs<'_>, reader: &Reader<'_>, answer: Answer) -> Result<()>
     let mut w = BufWriter::new(io::stdout().lock());
     if args.read.json {
         for (row, source) in &printed {
-            writeln!(w, "{}", row.json(source.as_deref()))?;
+            let mut record = row.json(source.as_deref());
+            if row.document.as_deref().is_some_and(|d| built.stale(d)) {
+                record["stale"] = Value::Bool(true);
+            }
+            writeln!(w, "{record}")?;
         }
         let mut trailer = Map::new();
         let mut put = |key: &str, value: Value| {
@@ -894,6 +898,7 @@ fn print(args: &WalkArgs<'_>, reader: &Reader<'_>, answer: Answer) -> Result<()>
         put("complete", Value::from(answer.cut.is_empty()));
         put("cut", json!(answer.cut));
         put("notes", json!(notes));
+        put("built", built.json());
         writeln!(w, "{}", Value::Object(trailer))?;
         w.flush()?;
         return Ok(());
@@ -914,13 +919,19 @@ fn print(args: &WalkArgs<'_>, reader: &Reader<'_>, answer: Answer) -> Result<()>
         answer.counts,
         answer.clauses.join("; "),
     )?;
+    writeln!(w, "{}", built.line())?;
     for (i, (row, source)) in printed.iter().enumerate() {
         if (i == 0 || printed[i - 1].0.group != row.group)
             && let Some(heading) = heading(row.group)
         {
             writeln!(w, "{heading}")?;
         }
-        writeln!(w, "{}", row.text(source.as_deref()))?;
+        let stale = if row.document.as_deref().is_some_and(|d| built.stale(d)) {
+            "\tstale"
+        } else {
+            ""
+        };
+        writeln!(w, "{}{stale}", row.text(source.as_deref()))?;
         let last = printed
             .get(i + 1)
             .is_none_or(|(next, _)| next.group != row.group);

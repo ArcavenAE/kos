@@ -2094,6 +2094,29 @@ fn ordinal_is_source_order_not_index_order() {
     assert_eq!(places, vec![(0, 5, 1), (1, 5, 8), (2, 9, 1)]);
 }
 
+// aae-orc-hypo3: a read can only compare paths if it knows where the index
+// was made.
+#[test]
+fn ingest_records_the_indexed_directory() {
+    let w = World::new();
+    let co = w.go_checkout("kos");
+    let index = || calls_index("kos", true, 0, &[(5, 1)]);
+    w.load_go("kos", 1, &index(), &co);
+    // Made in `pkg/`, so its one document is named from there.
+    let mut below = index();
+    below.documents.retain(|d| d.relative_path == "pkg/a.go");
+    below.documents[0].relative_path = "a.go".to_string();
+    w.load_go("kos", 2, &below, &co.join("pkg"));
+    let store = FactStore::open(&w.db()).unwrap();
+    let dir = |at: i64| {
+        store
+            .values_of(&format!("load/kos@{at}/dir"), "prov/dir", Version::new(2))
+            .unwrap()
+    };
+    assert_eq!(dir(1), ["."]);
+    assert_eq!(dir(2), ["pkg/"]);
+}
+
 // 20
 #[test]
 fn removed_occurrence_is_retracted() {
@@ -2117,14 +2140,14 @@ fn removed_occurrence_is_retracted() {
         "{lines:?}"
     );
     assert_eq!(
-        &lines[1..3],
+        &lines[2..4],
         &[
             "kos:pkg/a.go\tdef\twithout positions",
             "kos:main.go\tref\twithout positions",
         ]
     );
     assert!(
-        lines[3..]
+        lines[4..]
             .iter()
             .any(|l| l.starts_with("note: ") && l.contains("version 2")),
         "{lines:?}"

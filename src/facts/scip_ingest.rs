@@ -23,7 +23,9 @@
 //!
 //! - The entity `load/<repo>@<at>` carries six values (`prov/repo`,
 //!   `prov/commit`, `prov/indexer`, `prov/indexer_version`,
-//!   `prov/index_sha256`, `prov/grade`). It is asserted at the load's version
+//!   `prov/index_sha256`, `prov/grade`). Beside it, `load/<repo>@<at>/dir`
+//!   carries `prov/dir`, the directory of the checkout the index was made in.
+//!   The entity is asserted at the load's version
 //!   and never retracted, so a `code/` row's provenance is its repo's load
 //!   entity at the row's start version, and at its end version for an ended
 //!   row. The store has no provenance column, and putting provenance in a
@@ -482,9 +484,12 @@ pub struct Request<'a> {
     pub go_list: Option<&'a Path>,
 }
 
-/// The provenance of one load, as the six values of `load/<repo>@<at>`.
+/// The provenance of one load, as the six values of `load/<repo>@<at>`, and
+/// beside them `load/<repo>@<at>/dir`: the directory of the checkout the index
+/// was made in, which its document paths are relative to.
 fn load_facts(
     request: &Request<'_>,
+    dir: &str,
     version: Version,
     index: &Index,
     sha256: &str,
@@ -506,6 +511,7 @@ fn load_facts(
         .collect::<Vec<Fact>>()
     };
     let mut facts = values(&load, "compiler");
+    facts.push(Fact::new(format!("{load}/dir"), "prov/dir", dir));
     if derived {
         let entity = format!("{load}/implements");
         facts.extend(values(&entity, DERIVED_GRADE));
@@ -954,7 +960,7 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
             request.repo
         )));
     }
-    check_checkout(request.checkout, request.commit)?;
+    let dir = check_checkout(request.checkout, request.commit)?;
     let (index, sha256) = read_index_bytes(request.index)?;
     check_healthy(request, &index)?;
     let (facts, mut report) = facts_from_index(request.repo, &index);
@@ -981,7 +987,7 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
                 .filter(|f| belongs_to(f, request.repo, &packages) && !facts.contains(f))
                 .collect();
             let mut asserted: Vec<Fact> = facts.iter().cloned().collect();
-            asserted.extend(load_facts(request, version, &index, &sha256, derived));
+            asserted.extend(load_facts(request, &dir, version, &index, &sha256, derived));
             (stale, asserted)
         },
     )?;
@@ -997,7 +1003,8 @@ pub fn ingest(request: &Request<'_>) -> Result<Report> {
 /// `commit`, or whose tracked files differ from `HEAD`. The load records
 /// `commit` as the commit its facts describe, so the tree it read must be that
 /// commit's. Untracked files do not count; the ingest reads only tracked ones.
-fn check_checkout(checkout: &Path, commit: &str) -> Result<()> {
+/// Returns where `checkout` is below its git root: a path ending `/`, or `.`.
+fn check_checkout(checkout: &Path, commit: &str) -> Result<String> {
     let git = |args: &[&str]| -> Result<String> {
         let out = crate::gitenv::git_in(checkout)
             .args(args)
@@ -1034,5 +1041,6 @@ fn check_checkout(checkout: &Path, commit: &str) -> Result<()> {
             checkout.display()
         )));
     }
-    Ok(())
+    let dir = git(&["rev-parse", "--show-prefix"])?;
+    Ok(if dir.is_empty() { ".".to_string() } else { dir })
 }
