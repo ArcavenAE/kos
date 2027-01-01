@@ -281,7 +281,7 @@ impl World {
             .stdout
             .lines()
             .skip(1)
-            .filter(|l| !l.starts_with("note: "))
+            .filter(|l| !l.starts_with("note: ") && !l.starts_with("built: "))
             .map(|l| l.split('\t').map(str::to_string).collect())
             .collect()
     }
@@ -436,7 +436,8 @@ fn row_carries_line_enclosing_and_source_from_the_indexed_commit() {
             "demo:b.go:5".to_string(),
             "ref".to_string(),
             stored("Bar()."),
-            "Foo()".to_string()
+            "Foo()".to_string(),
+            "stale".to_string()
         ]
     );
     let (json, trailer) = w.json(&["--checkout", &checkout], "Foo().");

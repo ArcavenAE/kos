@@ -2117,14 +2117,14 @@ fn removed_occurrence_is_retracted() {
         "{lines:?}"
     );
     assert_eq!(
-        &lines[1..3],
+        &lines[2..4],
         &[
             "kos:pkg/a.go\tdef\twithout positions",
             "kos:main.go\tref\twithout positions",
         ]
     );
     assert!(
-        lines[3..]
+        lines[4..]
             .iter()
             .any(|l| l.starts_with("note: ") && l.contains("version 2")),
         "{lines:?}"

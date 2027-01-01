@@ -58,6 +58,7 @@ macro_rules! live_at {
     };
 }
 
+mod built;
 mod calls;
 pub mod cli;
 mod exchange;
@@ -281,6 +282,21 @@ impl FactStore {
                 " ORDER BY e"
             ),
             params![a, v, version.0],
+        )
+    }
+
+    /// Entities that carry attribute `a` at `version`, whatever its value.
+    ///
+    /// # Errors
+    /// Fails on a SQLite error.
+    pub(crate) fn entities_having(&self, a: &str, version: Version) -> Result<Vec<String>> {
+        self.strings(
+            concat!(
+                "SELECT DISTINCT e FROM facts WHERE a = ?1 AND ",
+                live_at!("2"),
+                " ORDER BY e"
+            ),
+            params![a, version.0],
         )
     }
 

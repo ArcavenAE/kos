@@ -179,7 +179,7 @@ fn rows(stdout: &str) -> Vec<&str> {
     stdout
         .lines()
         .skip(1)
-        .filter(|l| !l.starts_with("note: "))
+        .filter(|l| !l.starts_with("note: ") && !l.starts_with("built: "))
         .collect()
 }
 

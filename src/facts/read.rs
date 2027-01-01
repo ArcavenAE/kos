@@ -10,7 +10,7 @@ use std::io::{self, BufWriter, Write};
 
 use serde_json::{Map, Value, json};
 
-use super::cli::{ReadArgs, escape, open_existing, refuse};
+use super::cli::{ReadArgs, escape, refuse};
 use super::{FactStore, Step, Version};
 use crate::error::Result;
 
@@ -129,8 +129,7 @@ pub(super) fn resolve(
 }
 
 pub(super) fn run(verb: &Verb, args: &ReadArgs<'_>) -> Result<()> {
-    let store = open_existing(args.db)?;
-    let version = read_version(&store, args.db, args.at)?;
+    let (store, version, built) = super::built::open(args.db, args.at, None)?;
     let name = resolve(verb, &store, version, args.query)?;
     let hops = store.traverse(
         version,
@@ -162,6 +161,7 @@ pub(super) fn run(verb: &Verb, args: &ReadArgs<'_>) -> Result<()> {
         trailer.insert("at".into(), Value::from(version.get()));
         trailer.insert("count".into(), Value::from(count));
         trailer.insert("truncated".into(), Value::from(truncated));
+        trailer.insert("built".into(), built.json());
         writeln!(w, "{}", Value::Object(trailer))?;
         w.flush()?;
         return Ok(());
@@ -183,5 +183,6 @@ pub(super) fn run(verb: &Verb, args: &ReadArgs<'_>) -> Result<()> {
         escape(&name),
         version.get()
     );
+    eprintln!("{}", built.line());
     Ok(())
 }

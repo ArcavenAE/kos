@@ -380,6 +380,9 @@ fn run(db: &Path, verb: &str, extra: &[&str], query: &str) -> Answer {
     let mut trailer = String::new();
     let mut notes = Vec::new();
     for line in lines {
+        if line.starts_with("built: ") {
+            continue;
+        }
         if let Some(note) = line.strip_prefix("note: ") {
             notes.push(note.to_string());
         } else if line.starts_with("complete; ") || line.starts_with("cut: ") {
