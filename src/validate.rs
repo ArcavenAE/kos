@@ -367,6 +367,7 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
     let graph_nodes: Vec<&Node> = parents.values().copied().collect();
     let manifest = findings::load_manifest(kos_root);
     let owner = manifest.as_ref().map(|m| m.graph_id.as_str());
+    let mut manifest_warnings = 0;
     let max_age = match manifest
         .as_ref()
         .and_then(|m| m.checked_on_max_age_days.as_ref())
@@ -377,6 +378,7 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
                 "  WARN  kos.yaml: checked_on_max_age_days {value} cannot be used; using {}",
                 aging::DEFAULT_MAX_AGE_DAYS
             );
+            manifest_warnings += 1;
             aging::DEFAULT_MAX_AGE_DAYS
         }),
     };
@@ -405,7 +407,7 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
 
     // Output
     let mut pass_count = 0;
-    let mut warn_count = 0;
+    let mut warn_count = manifest_warnings;
     let mut fail_count = 0;
 
     for r in &results {

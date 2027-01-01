@@ -165,7 +165,7 @@ checked_on:
     warns when it is older than checked_on_max_age_days in kos.yaml (180 when
     the manifest names none or a value that is not a whole number of days,
     which validate reports), and when it is not a date. A node without it
-    never warns. In kos.yaml, checked_on_max_age_days set to null, or with
+    never warns, and a date in the future does not either. In kos.yaml, checked_on_max_age_days set to null, or with
     nothing after it, counts as unset.
 
 replaces:
