@@ -564,9 +564,11 @@ pub struct GraphManifest {
     /// Finding-id policy for this graph (opaque-finding-ids design, 2.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub findings: Option<FindingsPolicy>,
-    /// The age in days at which validate warns on a node's `checked_on`.
+    /// The age in days at which validate warns on a node's `checked_on`. Read
+    /// as written, so that a value that cannot be used warns and does not make
+    /// the whole manifest unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checked_on_max_age_days: Option<u64>,
+    pub checked_on_max_age_days: Option<serde_json::Value>,
 }
 
 /// The `findings:` block of kos.yaml.

@@ -13,8 +13,19 @@ use crate::model::{Confidence, EdgeType, Examination, Node};
 /// The age at which a `checked_on` date warns when kos.yaml names none.
 pub(crate) const DEFAULT_MAX_AGE_DAYS: u64 = 180;
 
+/// `target` without the `graph::` prefix that names this graph, `owner`.
+fn plain<'t>(target: &'t str, owner: Option<&str>) -> &'t str {
+    match target.split_once("::") {
+        Some((graph, rest)) if owner.is_some_and(|o| o.eq_ignore_ascii_case(graph)) => rest,
+        _ => target,
+    }
+}
+
 /// For each replaced node, the nodes that replace it, by either spelling.
-fn replacements<'a>(nodes: &[&'a Node]) -> BTreeMap<String, BTreeSet<&'a str>> {
+fn replacements<'a>(
+    nodes: &[&'a Node],
+    owner: Option<&str>,
+) -> BTreeMap<String, BTreeSet<&'a str>> {
     let mut replaced_by: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
     for node in nodes {
         let by_field = node.replaces.iter().map(|r| r.target.clone());
@@ -24,6 +35,7 @@ fn replacements<'a>(nodes: &[&'a Node]) -> BTreeMap<String, BTreeSet<&'a str>> {
             .filter(|e| e.edge_type == EdgeType::Supersedes)
             .map(|e| e.target);
         for target in by_field.chain(by_edge) {
+            let target = plain(&target, owner).to_string();
             replaced_by.entry(target).or_default().insert(&node.id);
         }
     }
@@ -64,6 +76,7 @@ fn source_warnings(
     node: &Node,
     by_id: &BTreeMap<&str, &Node>,
     replaced_by: &BTreeMap<String, BTreeSet<&str>>,
+    owner: Option<&str>,
 ) -> Vec<String> {
     if node.confidence == Confidence::Graveyard {
         return Vec::new();
@@ -77,20 +90,24 @@ fn source_warnings(
         .all_edges()
         .into_iter()
         .filter(|e| e.edge_type.is_blocking())
-        .map(|e| e.target)
+        .map(|e| plain(&e.target, owner).to_string())
         .collect();
-    sources.extend(conditional.iter().map(ToString::to_string));
+    sources.extend(conditional.iter().map(|t| plain(t, owner).to_string()));
 
     let mut warnings = Vec::new();
     for source in &sources {
+        // Resting on what it replaced is what a replacement does.
+        let by = replaced_by.get(source);
+        if by.is_some_and(|by| by.contains(node.id.as_str())) {
+            continue;
+        }
+        // The other warning reads `conditional_on` targets as they are written.
         if !conditional.contains(source.as_str())
             && by_id.get(source.as_str()).is_some_and(|n| ruled_out(n))
         {
             warnings.push(format!("rests on '{source}', which is ruled out"));
         }
-        if let Some(by) = replaced_by.get(source)
-            && !by.contains(node.id.as_str())
-        {
+        if let Some(by) = by {
             warnings.push(format!(
                 "rests on '{source}', which is replaced by {}",
                 quoted(by)
@@ -129,9 +146,10 @@ pub(crate) fn warnings(
     nodes: &[&Node],
     today: Date,
     max_age_days: u64,
+    owner: Option<&str>,
 ) -> BTreeMap<String, Vec<String>> {
     let by_id: BTreeMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), *n)).collect();
-    let replaced_by = replacements(nodes);
+    let replaced_by = replacements(nodes, owner);
     let mut replaces: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for (target, by) in &replaced_by {
         if let Some((&target, _)) = by_id.get_key_value(target.as_str()) {
@@ -147,7 +165,7 @@ pub(crate) fn warnings(
         if let Some(checked_on) = &node.checked_on {
             warnings.extend(age_warning(checked_on, today, max_age_days));
         }
-        warnings.extend(source_warnings(node, &by_id, &replaced_by));
+        warnings.extend(source_warnings(node, &by_id, &replaced_by, owner));
         if node.confidence != Confidence::Graveyard
             && let Some(by) = replaced_by.get(&node.id)
         {

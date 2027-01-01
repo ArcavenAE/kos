@@ -233,6 +233,15 @@ impl Citations {
         }
     }
 
+    /// Whether `target` is written `graph::id` for a graph other than this one.
+    fn names_another_graph(&self, target: &str) -> bool {
+        target.split_once("::").is_some_and(|(graph, _)| {
+            self.owner
+                .as_deref()
+                .is_none_or(|own| !own.eq_ignore_ascii_case(graph))
+        })
+    }
+
     fn check(&self, target: &str, known_ids: &HashSet<String>) -> Cited {
         if known_ids.contains(target) {
             return Cited::Resolved;
@@ -356,13 +365,25 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
         .collect();
 
     let graph_nodes: Vec<&Node> = parents.values().copied().collect();
-    let max_age = findings::load_manifest(kos_root)
-        .and_then(|m| m.checked_on_max_age_days)
-        .unwrap_or(aging::DEFAULT_MAX_AGE_DAYS);
+    let manifest = findings::load_manifest(kos_root);
+    let owner = manifest.as_ref().map(|m| m.graph_id.as_str());
+    let max_age = match manifest
+        .as_ref()
+        .and_then(|m| m.checked_on_max_age_days.as_ref())
+    {
+        None => aging::DEFAULT_MAX_AGE_DAYS,
+        Some(value) => value.as_u64().unwrap_or_else(|| {
+            println!(
+                "  WARN  kos.yaml: checked_on_max_age_days {value} cannot be used; using {}",
+                aging::DEFAULT_MAX_AGE_DAYS
+            );
+            aging::DEFAULT_MAX_AGE_DAYS
+        }),
+    };
     let today = jiff::tz::Offset::UTC
         .to_datetime(jiff::Timestamp::now())
         .date();
-    let mut aging = aging::warnings(&graph_nodes, today, max_age);
+    let mut aging = aging::warnings(&graph_nodes, today, max_age, owner);
 
     for loaded in &nodes {
         match loaded {
@@ -901,6 +922,18 @@ pub(crate) fn validate_node(
             &mut warnings,
         );
         warnings.append(&mut unresolved);
+    }
+    // The replacement checks read one graph, so say when a `replaces` target
+    // that resolves is in another.
+    for r in &node.replaces {
+        if citations.names_another_graph(&r.target)
+            && citations.check(&r.target, known_ids) == Cited::Resolved
+        {
+            warnings.push(format!(
+                "replaces target '{}' was not checked for its state: these checks look within one graph",
+                r.target
+            ));
+        }
     }
     if let Some(p) = &node.provenance {
         for r in &p.promoted_from {
