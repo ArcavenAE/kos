@@ -158,7 +158,8 @@ The new verbs (`notice`, `demote`, `recant`, `resurrect`) and the renderer
   `replaces` fields with warning-only checks (Desk cr1112-goose-3, Adopt).
   Folding it into v0.4 gives one bump and one migration, which is kdec-2's
   reasoning. Default: fold it in. Not folded yet, because it changes eym4j's
-  scope and is with director.
+  scope and is with director. Since built by aae-orc-eym4j as `checked_on`
+  and `replaces`, optional fields with warning-only checks and no migration.
 - **r5, placeholder.** `placeholder` has no cell in finding-045's sketch.
   Default: questioned x floating, since a placeholder is an honest marker of
   something unknown with nothing resting on it yet.

@@ -54,6 +54,13 @@ pub struct Node {
     /// edge type.
     #[serde(default)]
     pub out_of_scope: Vec<NodeRef>,
+    /// The day someone last checked the node against its sources, as
+    /// `YYYY-MM-DD` (aae-orc-eym4j).
+    #[serde(default)]
+    pub checked_on: Option<String>,
+    /// The nodes this one takes the place of (aae-orc-eym4j).
+    #[serde(default)]
+    pub replaces: Vec<NodeRef>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -557,6 +564,9 @@ pub struct GraphManifest {
     /// Finding-id policy for this graph (opaque-finding-ids design, 2.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub findings: Option<FindingsPolicy>,
+    /// The age in days at which validate warns on a node's `checked_on`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_on_max_age_days: Option<u64>,
 }
 
 /// The `findings:` block of kos.yaml.

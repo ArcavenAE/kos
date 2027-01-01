@@ -713,6 +713,8 @@ fn finding_node(
         source_grade: None,
         conditional_on: Vec::new(),
         out_of_scope: Vec::new(),
+        checked_on: None,
+        replaces: Vec::new(),
         tags: Vec::new(),
         notes: None,
         source_path: PathBuf::new(),

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::aging;
 use crate::error::{KosError, Result};
 use crate::findings::{self, FindingClass, FindingLoad};
 use crate::model::{
@@ -354,10 +355,22 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
         })
         .collect();
 
+    let graph_nodes: Vec<&Node> = parents.values().copied().collect();
+    let max_age = findings::load_manifest(kos_root)
+        .and_then(|m| m.checked_on_max_age_days)
+        .unwrap_or(aging::DEFAULT_MAX_AGE_DAYS);
+    let today = jiff::tz::Offset::UTC
+        .to_datetime(jiff::Timestamp::now())
+        .date();
+    let mut aging = aging::warnings(&graph_nodes, today, max_age);
+
     for loaded in &nodes {
         match loaded {
             LoadedNode::Parsed(node, rel_path) => {
                 let mut result = validate_node(node, rel_path, &known_ids, &citations);
+                result
+                    .warnings
+                    .extend(aging.remove(&node.id).unwrap_or_default());
                 result
                     .warnings
                     .extend(undermined_parent_warnings(node, &parents));
@@ -872,12 +885,15 @@ pub(crate) fn validate_node(
             &mut warnings,
         );
     }
-    // `out_of_scope` targets resolve the same way but never fail the node
-    // (aae-orc-gq1c): what would be an error is reported as a warning.
-    for r in &node.out_of_scope {
+    // `out_of_scope` and `replaces` targets resolve the same way but never fail
+    // the node (aae-orc-gq1c, aae-orc-eym4j): what would be an error is
+    // reported as a warning.
+    let out_of_scope = node.out_of_scope.iter().map(|r| ("out_of_scope target", r));
+    let replaces = node.replaces.iter().map(|r| ("replaces target", r));
+    for (label, r) in out_of_scope.chain(replaces) {
         let mut unresolved = Vec::new();
         check_target(
-            "out_of_scope target",
+            label,
             &r.target,
             known_ids,
             citations,
@@ -1157,6 +1173,7 @@ mod tests {
                     schema_version: "0.3".into(),
                     includes: Vec::<GraphInclude>::new(),
                     findings: None,
+                    checked_on_max_age_days: None,
                 },
             }
         };

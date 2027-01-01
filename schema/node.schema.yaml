@@ -17,6 +17,7 @@
 #          conditional_on. Every new field is optional, so every v0.3 node
 #          parses unchanged. Design: docs/design/schema-v0.4.md.
 #         aae-orc-gq1c adds out_of_scope to 0.4, optional as the others are.
+#         aae-orc-eym4j adds checked_on and replaces, optional too.
 
 # ─────────────────────────────────────────────
 # REQUIRED FIELDS (every node)
@@ -153,6 +154,29 @@ out_of_scope:
     field is not shown and its target is not checked. It becomes an edge type
     if a consumer ships that reads it edge-shaped, with the direction pinned
     element to question.
+
+checked_on:
+  type: ISO date string (YYYY-MM-DD)
+  required: false
+  description: >
+    The day someone last checked the node against its sources. kos validate
+    warns when it is older than checked_on_max_age_days in kos.yaml (180 when
+    the manifest names none), and when it is not a date. A node without it
+    never warns.
+
+replaces:
+  type: list
+  required: false
+  format:
+    - target: node-id
+      note: "Optional."
+  description: >
+    The nodes this one takes the place of. It reads the same as a supersedes
+    edge, and kos validate treats the two alike. It warns when a replaced node
+    is not in graveyard, when a node rests (derives, implements, depends_on,
+    conditional_on) on a replaced or ruled-out node, on a cycle of
+    replacements, and on a target that does not resolve. None of these fails.
+    A finding file's field is not read by these checks.
 
 # ─────────────────────────────────────────────
 # EDGE FIELDS
