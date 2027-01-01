@@ -203,6 +203,8 @@ fn run_ready(workspace: &Workspace, cwd: &Path, json: bool) -> Result<()> {
                 source_grade: node.source_grade.clone(),
                 conditional_on: node.conditional_on.clone(),
                 out_of_scope: node.out_of_scope.clone(),
+                checked_on: node.checked_on.clone(),
+                replaces: node.replaces.clone(),
                 tags: vec![],
                 notes: None,
                 source_path: node.source_path.clone(),

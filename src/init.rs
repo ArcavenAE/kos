@@ -212,6 +212,7 @@ fn write_manifest(
         schema_version: SCHEMA_VERSION.to_string(),
         includes: includes.to_vec(),
         findings: None,
+        checked_on_max_age_days: None,
     };
     write_manifest_raw(&kos_dir.join(MANIFEST_FILE), &manifest)
 }

@@ -726,6 +726,8 @@ fn findings_with_calibration(
                         source_grade: n.source_grade.clone(),
                         conditional_on: n.conditional_on.clone(),
                         out_of_scope: n.out_of_scope.clone(),
+                        checked_on: n.checked_on.clone(),
+                        replaces: n.replaces.clone(),
                         tags: n.tags.clone(),
                         notes: n.notes.clone(),
                         source_path: n.source_path.clone(),

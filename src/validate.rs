@@ -3,11 +3,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::aging;
 use crate::error::{KosError, Result};
 use crate::findings::{self, FindingClass, FindingLoad};
 use crate::model::{
-    Commitment, Confidence, Examination, LEGAL_EDGE_TYPES, Node, NodeType, ProvenanceKind,
-    SourceGrade,
+    Commitment, Confidence, EdgeType, Examination, LEGAL_EDGE_TYPES, Node, NodeType,
+    ProvenanceKind, SourceGrade,
 };
 use crate::workspace::{KOS_DIR, MANIFEST_FILE, Workspace};
 
@@ -232,6 +233,15 @@ impl Citations {
         }
     }
 
+    /// Whether `target` is written `graph::id` for a graph other than this one.
+    fn names_another_graph(&self, target: &str) -> bool {
+        target.split_once("::").is_some_and(|(graph, _)| {
+            self.owner
+                .as_deref()
+                .is_none_or(|own| !own.eq_ignore_ascii_case(graph))
+        })
+    }
+
     fn check(&self, target: &str, known_ids: &HashSet<String>) -> Cited {
         if known_ids.contains(target) {
             return Cited::Resolved;
@@ -354,13 +364,39 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
         })
         .collect();
 
+    let graph_nodes: Vec<&Node> = parents.values().copied().collect();
+    let manifest = findings::load_manifest(kos_root);
+    let owner = manifest.as_ref().map(|m| m.graph_id.as_str());
+    let mut manifest_warnings = 0;
+    let max_age = match manifest
+        .as_ref()
+        .and_then(|m| m.checked_on_max_age_days.as_ref())
+    {
+        None => aging::DEFAULT_MAX_AGE_DAYS,
+        Some(value) => value.as_u64().unwrap_or_else(|| {
+            println!(
+                "  WARN  kos.yaml: checked_on_max_age_days {value} cannot be used; using {}",
+                aging::DEFAULT_MAX_AGE_DAYS
+            );
+            manifest_warnings += 1;
+            aging::DEFAULT_MAX_AGE_DAYS
+        }),
+    };
+    let today = jiff::tz::Offset::UTC
+        .to_datetime(jiff::Timestamp::now())
+        .date();
+    let mut aging = aging::warnings(&graph_nodes, today, max_age, owner);
+
     for loaded in &nodes {
         match loaded {
             LoadedNode::Parsed(node, rel_path) => {
                 let mut result = validate_node(node, rel_path, &known_ids, &citations);
                 result
                     .warnings
-                    .extend(undermined_parent_warnings(node, &parents));
+                    .extend(aging.remove(&node.id).unwrap_or_default());
+                result
+                    .warnings
+                    .extend(undermined_parent_warnings(node, &parents, owner));
                 results.push(result);
             }
             LoadedNode::ParseError => {
@@ -371,7 +407,7 @@ pub fn run_with(kos_root: &Path, siblings: Siblings) -> Result<Summary> {
 
     // Output
     let mut pass_count = 0;
-    let mut warn_count = 0;
+    let mut warn_count = manifest_warnings;
     let mut fail_count = 0;
 
     for r in &results {
@@ -784,18 +820,28 @@ fn undermined_reasons(parent: &Node) -> Vec<String> {
 /// parent that is a finding, unreadable, or in another graph is resolved for
 /// existence only (check 3c) and gives no warning here. A warning only, never a
 /// failure and never a move (SOUL section 8, ADR-007).
-fn undermined_parent_warnings(node: &Node, parents: &HashMap<&str, &Node>) -> Vec<String> {
-    node.conditional_on
+fn undermined_parent_warnings(
+    node: &Node,
+    parents: &HashMap<&str, &Node>,
+    owner: Option<&str>,
+) -> Vec<String> {
+    // Plain and own-graph `graph::` spellings name one parent, warned once.
+    let named: BTreeSet<&str> = node
+        .conditional_on
         .iter()
-        .filter_map(|r| {
-            let parent = parents.get(r.target.as_str())?;
+        .map(|r| aging::plain(&r.target, owner))
+        .collect();
+    named
+        .into_iter()
+        .filter_map(|target| {
+            let parent = parents.get(target)?;
             let reasons = undermined_reasons(parent);
             if reasons.is_empty() {
                 return None;
             }
             Some(format!(
                 "conditional_on parent '{}' is undermined ({}): this node's argument depends on it, so review it",
-                r.target,
+                target,
                 reasons.join(" and ")
             ))
         })
@@ -872,12 +918,15 @@ pub(crate) fn validate_node(
             &mut warnings,
         );
     }
-    // `out_of_scope` targets resolve the same way but never fail the node
-    // (aae-orc-gq1c): what would be an error is reported as a warning.
-    for r in &node.out_of_scope {
+    // `out_of_scope` and `replaces` targets resolve the same way but never fail
+    // the node (aae-orc-gq1c, aae-orc-eym4j): what would be an error is
+    // reported as a warning.
+    let out_of_scope = node.out_of_scope.iter().map(|r| ("out_of_scope target", r));
+    let replaces = node.replaces.iter().map(|r| ("replaces target", r));
+    for (label, r) in out_of_scope.chain(replaces) {
         let mut unresolved = Vec::new();
         check_target(
-            "out_of_scope target",
+            label,
             &r.target,
             known_ids,
             citations,
@@ -885,6 +934,23 @@ pub(crate) fn validate_node(
             &mut warnings,
         );
         warnings.append(&mut unresolved);
+    }
+    // The replacement checks read one graph, so say when a `replaces` target
+    // that resolves is in another.
+    let by_field = node.replaces.iter().map(|r| ("replaces", r.target.clone()));
+    let by_edge = node
+        .all_edges()
+        .into_iter()
+        .filter(|e| e.edge_type == EdgeType::Supersedes)
+        .map(|e| ("supersedes", e.target));
+    for (spelling, target) in by_field.chain(by_edge) {
+        if citations.names_another_graph(&target)
+            && citations.check(&target, known_ids) == Cited::Resolved
+        {
+            warnings.push(format!(
+                "{spelling} target '{target}' was not checked for its state: these checks look within one graph"
+            ));
+        }
     }
     if let Some(p) = &node.provenance {
         for r in &p.promoted_from {
@@ -1157,6 +1223,7 @@ mod tests {
                     schema_version: "0.3".into(),
                     includes: Vec::<GraphInclude>::new(),
                     findings: None,
+                    checked_on_max_age_days: None,
                 },
             }
         };

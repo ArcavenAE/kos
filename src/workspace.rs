@@ -453,6 +453,7 @@ mod tests {
                 })
                 .collect(),
             findings: None,
+            checked_on_max_age_days: None,
         }
     }
 
