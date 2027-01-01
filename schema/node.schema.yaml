@@ -16,6 +16,7 @@
 #          provenance kind, promoted_from and falsifier, source_grade and
 #          conditional_on. Every new field is optional, so every v0.3 node
 #          parses unchanged. Design: docs/design/schema-v0.4.md.
+#         aae-orc-gq1c adds out_of_scope to 0.4, optional as the others are.
 
 # ─────────────────────────────────────────────
 # REQUIRED FIELDS (every node)
@@ -135,6 +136,21 @@ conditional_on:
     The premises this node's argument depends on. A node field, not a ninth
     edge type (aae-orc-gq1c: the eight edge types stand). When a premise
     moves, kos validate warns about its dependents; it never changes them.
+
+out_of_scope:
+  type: list
+  required: false
+  format:
+    - target: node-id
+      note: "Optional. Why it is left out."
+  description: >
+    What this node deliberately leaves out, kept as data so the named target
+    stays traversable. A node field, not a ninth edge type (aae-orc-gq1c,
+    ratified 2026-08-09: the eight edge types stand), so it does not affect
+    ready-work or drift. kos validate warns on a target that does not resolve
+    and never fails. kos orient and kos doctor show the entries. It becomes an
+    edge type if a consumer ships that reads it edge-shaped, with the
+    direction pinned element to question.
 
 # ─────────────────────────────────────────────
 # EDGE FIELDS

@@ -202,6 +202,7 @@ fn run_ready(workspace: &Workspace, cwd: &Path, json: bool) -> Result<()> {
                 commitment: node.commitment.clone(),
                 source_grade: node.source_grade.clone(),
                 conditional_on: node.conditional_on.clone(),
+                out_of_scope: node.out_of_scope.clone(),
                 tags: vec![],
                 notes: None,
                 source_path: node.source_path.clone(),
@@ -1051,6 +1052,25 @@ fn load_rd_findings(rd_dir: &Path, target: &str) -> Result<Vec<RdFinding>> {
 
 // ── Output formatting ────────────────────────────────────────
 
+/// The node's exclusions, one indented line each, under its listing line.
+fn print_out_of_scope(node: &Node) {
+    for r in &node.out_of_scope {
+        match &r.note {
+            Some(note) => println!("    out of scope: {} ({note})", r.target),
+            None => println!("    out of scope: {}", r.target),
+        }
+    }
+}
+
+/// Add `out_of_scope` to a node's JSON record. A node without the field keeps
+/// the record it had.
+fn with_out_of_scope(mut record: serde_json::Value, node: &Node) -> serde_json::Value {
+    if !node.out_of_scope.is_empty() {
+        record["out_of_scope"] = serde_json::json!(node.out_of_scope);
+    }
+    record
+}
+
 fn print_human(o: &Orientation) {
     if o.is_standalone {
         println!("=== kos orient: {} (standalone) ===\n", o.target);
@@ -1081,6 +1101,7 @@ fn print_human(o: &Orientation) {
         println!("## Bedrock nodes\n");
         for node in &o.bedrock_nodes {
             println!("  [{}] {} ({})", node.id, node.title, node.node_type);
+            print_out_of_scope(node);
         }
         println!();
     }
@@ -1134,6 +1155,7 @@ fn print_human(o: &Orientation) {
         println!("## Open questions (frontier)\n");
         for q in &o.frontier_questions {
             println!("  [{}] {}", q.id, q.title);
+            print_out_of_scope(q);
         }
         println!();
     }
@@ -1162,6 +1184,7 @@ fn print_human(o: &Orientation) {
         println!("## Graveyard nodes\n");
         for node in &o.graveyard_nodes {
             println!("  [{}] {} ({})", node.id, node.title, node.node_type);
+            print_out_of_scope(node);
         }
         println!();
     }
@@ -1231,7 +1254,7 @@ fn print_jsonl(o: &Orientation) {
             "node_type": node.node_type.to_string(),
             "confidence": node.confidence.to_string(),
         });
-        println!("{json}");
+        println!("{}", with_out_of_scope(json, node));
     }
 
     for brief in &o.rd_briefs {
@@ -1279,7 +1302,7 @@ fn print_jsonl(o: &Orientation) {
             "title": q.title,
             "confidence": q.confidence.to_string(),
         });
-        println!("{json}");
+        println!("{}", with_out_of_scope(json, q));
     }
 
     for probe in &o.probes {
@@ -1311,7 +1334,7 @@ fn print_jsonl(o: &Orientation) {
             "node_type": node.node_type.to_string(),
             "confidence": node.confidence.to_string(),
         });
-        println!("{json}");
+        println!("{}", with_out_of_scope(json, node));
     }
 }
 

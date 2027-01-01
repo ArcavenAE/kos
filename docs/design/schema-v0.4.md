@@ -162,7 +162,8 @@ The new verbs (`notice`, `demote`, `recant`, `resurrect`) and the renderer
 - **r5, placeholder.** `placeholder` has no cell in finding-045's sketch.
   Default: questioned x floating, since a placeholder is an honest marker of
   something unknown with nothing resting on it yet.
-- **r6, out_of_scope.** aae-orc-gq1c's ratified field shape is not built. It
+- **r6, out_of_scope.** Built by aae-orc-gq1c after this note. When the note was
+  written, the ratified field shape was not built. It
   could ride in v0.4 at no extra migration cost, since it is optional and
   needs no backfill. Default: leave it to gq1c, and say so to whoever picks up
   gq1c.

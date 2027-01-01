@@ -49,6 +49,10 @@ pub struct Node {
     /// ninth edge type (design section 4, aae-orc-gq1c).
     #[serde(default)]
     pub conditional_on: Vec<NodeRef>,
+    /// What this node deliberately leaves out, and why (aae-orc-gq1c). A node
+    /// field and not a ninth edge type: nothing traverses it.
+    #[serde(default)]
+    pub out_of_scope: Vec<NodeRef>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
