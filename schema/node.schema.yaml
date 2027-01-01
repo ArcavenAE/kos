@@ -149,9 +149,11 @@ out_of_scope:
     can look up. A node field, not a ninth edge type (aae-orc-gq1c,
     ratified 2026-08-09: the eight edge types stand), so it does not affect
     ready-work or drift. kos validate warns on a target that does not resolve
-    and never fails. kos orient shows the entries for bedrock, frontier and
-    graveyard nodes, and kos doctor lists them for nodes. In a finding file the
-    field is not shown and its target is not checked. It becomes an edge type
+    and never fails. In the _kos layouts kos orient shows the entries for
+    bedrock, frontier and graveyard nodes, and kos doctor lists them for nodes.
+    In the legacy nodes/ layout orient shows them only on matching frontier
+    questions and doctor lists none. In a finding file the field is not shown
+    and its target is not checked. It becomes an edge type
     if a consumer ships that reads it edge-shaped, with the direction pinned
     element to question.
 
